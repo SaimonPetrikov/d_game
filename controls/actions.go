@@ -10,6 +10,8 @@ const (
 	ActionMoveLeft
 	ActionMoveUp
 	ActionShoot
+	ActionWeapon1
+	ActionWeapon2
 
 	// Эти действия понадобятся позднее.
 	ActionConfirm

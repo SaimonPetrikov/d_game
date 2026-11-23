@@ -10,7 +10,7 @@ import (
 
 type MainMenu struct {
 	textButton string
-	ui  *ebitenui.UI
+	ui         *ebitenui.UI
 }
 
 func newMainMenu(textButton string, ui *ebitenui.UI) *MainMenu {

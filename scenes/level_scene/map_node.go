@@ -1,6 +1,7 @@
 package level_scene
 
 import (
+	"d_game/config"
 	"d_game/maps"
 )
 
@@ -28,7 +29,7 @@ func (mapNode *mapNode) Update(delta float64) {
 	sceneState.Cam.Constrain(
 		float64(mapNode.levelMap.WidthCount)*16.0,
 		float64(mapNode.levelMap.HeightCount)*16.0,
-		340,
-		240,
+		config.ScreenWidth,
+		config.ScreenHeight,
 	)
 }

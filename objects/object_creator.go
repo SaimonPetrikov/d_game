@@ -1,11 +1,12 @@
 package objects
 
 import (
+	"d_game/config"
 	"d_game/core/gscene"
 	"d_game/core/input"
 )
 
-type FactoryObject[ControllerAccessor any] struct{
+type FactoryObject[ControllerAccessor any] struct {
 	State *State[ControllerAccessor]
 	scene *gscene.RootScene[*ControllerAccessor]
 }
@@ -21,11 +22,10 @@ func (f FactoryObject[ControllerAccessor]) CreatePoliceman(idStart, idFinish int
 	return newNpc(idStart, idFinish, f.State)
 }
 
-func (f FactoryObject[ControllerAccessor]) CreateBullet(x float64, y float64, angle float64) *Bullet[ControllerAccessor] {
-	return newBullet(x, y, angle, f.State)
+func (f FactoryObject[ControllerAccessor]) CreateBullet(center Vector, angle float64, w *config.WeaponFeel) *Bullet[ControllerAccessor] {
+	return newBullet(center, angle, w, f.State)
 }
 
 func (f FactoryObject[ControllerAccessor]) CreatePlayer(handler *input.Handler) *Player[ControllerAccessor] {
 	return newPlayer(handler, f.State)
 }
-

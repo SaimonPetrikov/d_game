@@ -7,7 +7,7 @@ import (
 
 type CollisionObject *resolve_collision.Object
 
-//todo solve 
+// todo solve
 type Triger interface {
 	Update()
 	Draw()
@@ -17,11 +17,11 @@ type Object struct {
 	Type      ObjectType
 	IsDeleted bool
 	Sprite    *ebiten.Image
-	Speed     resolve_collision.Vector
+	Speed     resolve_collision.Vector // px/с
+	Body      Body
 	*resolve_collision.Object
 }
 
 func (o Object) Update() {
 
 }
-

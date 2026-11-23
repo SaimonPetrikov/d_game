@@ -4,6 +4,7 @@ import (
 	"d_game/core/resolve_collision"
 	"d_game/core/utils"
 	_ "embed"
+	"log"
 	"math/rand"
 	"strconv"
 
@@ -15,10 +16,38 @@ var (
 	wall_damaged_go []byte
 )
 
+const wallMaskCount = 3
+
+// Шейдер стены и маски повреждений кешируются на уровне пакета:
+// компиляция и чтение файлов один раз на процесс (вызывается из игрового цикла).
+var (
+	wallShaderCache    *ebiten.Shader
+	wallShaderCompiled bool
+	wallMaskCache      [wallMaskCount + 1]*ebiten.Image
+)
+
+func wallShader() *ebiten.Shader {
+	if !wallShaderCompiled {
+		wallShaderCompiled = true
+		shader, err := ebiten.NewShader(wall_damaged_go)
+		if err != nil {
+			log.Printf("maps: wall shader compile failed: %v", err)
+		}
+		wallShaderCache = shader
+	}
+	return wallShaderCache
+}
+
+func wallMask(n int) *ebiten.Image {
+	if wallMaskCache[n] == nil {
+		wallMaskCache[n] = utils.LoadImage("assets/masks/wall/" + strconv.Itoa(n) + ".png")
+	}
+	return wallMaskCache[n]
+}
 
 type Wall struct {
 	rootTile *RootTileMap
-	Object *resolve_collision.Object
+	Object   *resolve_collision.Object
 }
 
 func NewWall(rootTile *RootTileMap) *Wall {
@@ -34,28 +63,27 @@ func NewWall(rootTile *RootTileMap) *Wall {
 
 		return float32(hp / 1), hp
 	})
-	shader, _ := ebiten.NewShader(wall_damaged_go)
-	object.SetShader(shader, utils.LoadImage("assets/masks/wall/" + strconv.Itoa(1+rand.Intn(3)) + ".png"), map[string]any{"HP": 1.0})
+	object.SetShader(wallShader(), wallMask(1+rand.Intn(wallMaskCount)), map[string]any{"HP": 1.0})
 	return &Wall{rootTile: rootTile, Object: object}
 }
 
 func (wall *Wall) Draw(screen *ebiten.Image, x, y float64) {
 	if wall.Object.Sprite.Shader == nil {
-        var options ebiten.DrawImageOptions
-        options.GeoM.Translate(wall.rootTile.PosX, wall.rootTile.PosY)
+		var options ebiten.DrawImageOptions
+		options.GeoM.Translate(wall.rootTile.PosX, wall.rootTile.PosY)
 		options.GeoM.Translate(x, y)
-        screen.DrawImage(wall.rootTile.Image, &options)
-        return
-    }
+		screen.DrawImage(wall.rootTile.Image, &options)
+		return
+	}
 
-    var options ebiten.DrawRectShaderOptions
-    options.GeoM.Translate(wall.rootTile.PosX, wall.rootTile.PosY)
+	var options ebiten.DrawRectShaderOptions
+	options.GeoM.Translate(wall.rootTile.PosX, wall.rootTile.PosY)
 	options.GeoM.Translate(x, y)
-    options.Images[0] = wall.rootTile.Image // Src0
-    options.Images[1] = wall.Object.Sprite.ShaderTexture // Src1
-    options.Uniforms = wall.Object.Sprite.ShaderParams
-    b := wall.rootTile.Image.Bounds()
-    screen.DrawRectShader(b.Dx(), b.Dy(), wall.Object.Sprite.Shader, &options)
+	options.Images[0] = wall.rootTile.Image              // Src0
+	options.Images[1] = wall.Object.Sprite.ShaderTexture // Src1
+	options.Uniforms = wall.Object.Sprite.ShaderParams
+	b := wall.rootTile.Image.Bounds()
+	screen.DrawRectShader(b.Dx(), b.Dy(), wall.Object.Sprite.Shader, &options)
 }
 func (wall *Wall) SetPos(x, y float64) {
 	wall.rootTile.PosX += x

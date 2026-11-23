@@ -19,14 +19,14 @@ func newTile(tile maps.TileMapI) *tileNode {
 
 func (t *tileNode) Init(s *scene) {
 	object := t.tile.GetObject()
-	if (object != nil) {
+	if object != nil {
 		s.Controller().ctx.Space.Add(object)
 	}
 	s.AddGraphics(t)
 }
 
 func (t *tileNode) Draw(screen *ebiten.Image) {
-    t.tile.Draw(screen, sceneState.Cam.X, sceneState.Cam.Y)
+	t.tile.Draw(screen, sceneState.Cam.X, sceneState.Cam.Y)
 }
 
 func (t *tileNode) IsDisposed() bool {

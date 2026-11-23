@@ -1,3 +1,5 @@
+//go:build ignore
+
 package maps
 
 var HP float // Значение уровня здоровья, от 0 до 1

@@ -27,13 +27,19 @@ var DefaultKeymap = input.Keymap{
 		input.KeyMouseLeft,
 		input.KeyGamepadX,
 	},
+	ActionWeapon1: {
+		input.Key1,
+	},
+	ActionWeapon2: {
+		input.Key2,
+	},
 
 	ActionConfirm: {
 		input.KeyEnter,
 		input.KeyGamepadStart,
 	},
 	ActionRestart: {
-		input.KeyWithModifier(input.KeyR, input.ModControl),
+		input.KeyR,
 		input.KeyGamepadBack,
 	},
 }

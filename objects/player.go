@@ -9,16 +9,14 @@ import (
 	"d_game/core/input"
 	"d_game/core/resolve_collision"
 	utils "d_game/core/utils"
-	"fmt"
+	"d_game/sound"
+	"math"
+	"math/rand"
 
 	"github.com/hajimehoshi/ebiten/v2"
 )
 
 //todo сделать круг
-
-type squareCamera struct {
-	minX, minY, maxX, maxY float64
-}
 
 type Player[ControllerAccessor any] struct {
 	health int
@@ -28,8 +26,14 @@ type Player[ControllerAccessor any] struct {
 	state  *State[ControllerAccessor]
 	*input.Handler
 	gameObject
-	angle float64
-	squareCamera squareCamera
+	angle        float64
+	weapons      [weaponCount]weapon
+	current      weaponID
+	cooldown     int
+	spread       float64
+	triggerHeld  bool
+	recoilFrames int
+	flashFrames  int
 }
 
 func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[ControllerAccessor]) *Player[ControllerAccessor] {
@@ -37,19 +41,36 @@ func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[Cont
 		health: 10,
 		level:  1,
 		gameObject: gobjects.Object{
-			Sprite: utils.LoadImage("assets/player/Handgun1.png"),
-			Object: resolve_collision.NewObject(20, 20, 16, 16, "player"),
+			Body: gobjects.Body{
+				MaxSpeed: config.Feel.Player.MaxSpeed,
+				Accel:    config.Feel.Player.Accel,
+				Friction: config.Feel.Player.Friction,
+			},
+			Object: resolve_collision.NewObject(20, 20, config.Feel.Player.Hitbox, config.Feel.Player.Hitbox, "player"),
 		},
 		Handler: handler,
-		state: state,
+		state:   state,
 	}
-
-	p.squareCamera = squareCamera{
-		minX: p.Position.X - 50,
-		minY: p.Position.Y - 50,
-		maxX: p.Position.X + 50,
-		maxY: p.Position.Y + 50,
+	p.weapons[weaponPistol] = weapon{
+		feel: &config.Feel.Pistol,
+		shot: sound.PistolShot,
+		sprites: [2]*ebiten.Image{
+			utils.LoadImage("assets/player/Handgun1.png"),
+			utils.LoadImage("assets/player/Handgun2.png"),
+		},
 	}
+	p.weapons[weaponMachineGun] = weapon{
+		feel: &config.Feel.MachineGun,
+		shot: sound.MachineGunShot,
+		sprites: [2]*ebiten.Image{
+			utils.LoadImage("assets/player/MachineGun1.png"),
+			utils.LoadImage("assets/player/MachineGun2.png"),
+		},
+	}
+	p.spread = p.weapons[p.current].feel.SpreadMin
+	start := p.Center()
+	p.TileId = gmap.GetTileInSlice(start.X, start.Y)
+	p.Sprite = p.weapons[p.current].sprites[0]
 
 	// sceneState.Player = p
 
@@ -63,123 +84,118 @@ func (p *Player[ControllerAccessor]) Init(s *gscene.Scene[*ControllerAccessor]) 
 }
 
 func (p *Player[ControllerAccessor]) Draw(screen *ebiten.Image) {
+	w := &p.weapons[p.current]
+
+	img := w.sprites[0]
+	if p.flashFrames > 0 {
+		img = w.sprites[1]
+	}
+
 	tileOption := &ebiten.DrawImageOptions{}
 
-	tileOption.GeoM.Translate(-p.Size.X/2, -p.Size.Y/2)
-
-	mouseVector := utils.CursorPosition()
-	vectorPlayer := utils.Vector{
-		X: p.Position.X + p.Size.X/2 + p.state.Cam.X,
-		Y: p.Position.Y + p.Size.Y/2 + p.state.Cam.Y,
-	}
-	distance := utils.GetDistance(mouseVector, vectorPlayer)
-	p.angle = utils.Atan2(distance)
+	// ось вращения спрайта 30x16 — в (8, 8)
+	tileOption.GeoM.Translate(-8, -8)
 	tileOption.GeoM.Rotate(p.angle)
-	
-	tileOption.GeoM.Translate(p.Position.X+p.Size.X/2, p.Position.Y+p.Size.Y/2)
+
+	center := p.Center()
+	tileOption.GeoM.Translate(center.X, center.Y)
+
+	// откат спрайта против направления выстрела
+	if p.recoilFrames > 0 && w.feel.RecoilFrames > 0 {
+		kick := w.feel.RecoilKick * float64(p.recoilFrames) / float64(w.feel.RecoilFrames)
+		tileOption.GeoM.Translate(-math.Cos(p.angle)*kick, -math.Sin(p.angle)*kick)
+	}
+
 	tileOption.GeoM.Translate(p.state.Cam.X, p.state.Cam.Y)
-	screen.DrawImage(p.Sprite, tileOption)
+	screen.DrawImage(img, tileOption)
 }
 
 func (p *Player[ControllerAccessor]) Update(delta float64) {
-	speed := 50 * delta
+	// Прицел: курсор в мировых координатах без учёта тряски.
+	cursor := utils.CursorPosition()
+	wx, wy := p.state.Cam.ScreenToWorld(cursor.X, cursor.Y)
+	center := p.Center()
+	p.angle = math.Atan2(wy-center.Y, wx-center.X)
 
-	if p.ActionIsPressed(controls.ActionMoveRight) {
-		p.Speed.X = speed
-		dx := p.Speed.X
-		if p.Object.Check(p.Speed.X, 0, config.Solid) != nil {
-			dx = 0
-			p.Speed.X = 0
-		}
-		p.Object.Position.X += dx
+	if p.ActionIsJustPressed(controls.ActionWeapon1) {
+		p.switchWeapon(weaponPistol)
 	}
-	if p.ActionIsPressed(controls.ActionMoveDown) {
-		p.Speed.Y = speed
-		dy := p.Speed.Y
-		if p.Object.Check(0, p.Speed.Y, config.Solid) != nil {
-			dy = 0
-			p.Speed.Y = 0
-		}
-		p.Object.Position.Y += dy
-	}
-	if p.ActionIsPressed(controls.ActionMoveLeft) {
-		p.Speed.X = speed
-		dx := p.Speed.X
-		if p.Object.Check(-p.Speed.X, 0, config.Solid) != nil {
-			dx = 0
-			p.Speed.X = 0
-		}
-		p.Object.Position.X -= dx
-	}
-	if p.ActionIsPressed(controls.ActionMoveUp) {
-		p.Speed.Y = speed
-		dy := p.Speed.Y
-		if p.Object.Check(0, -p.Speed.Y, config.Solid) != nil {
-			dy = 0
-			p.Speed.Y = 0
-		}
-		p.Object.Position.Y -= dy
+	if p.ActionIsJustPressed(controls.ActionWeapon2) {
+		p.switchWeapon(weaponMachineGun)
 	}
 
-	if p.ActionIsJustPressed(controls.ActionShoot) {
-		//todo вынести в event
-		bullet := newBullet(p.Position.X + 8, p.Position.Y + 8, p.angle, p.state)
+	wish := Vector{
+		X: boolToFloat(p.ActionIsPressed(controls.ActionMoveRight)) - boolToFloat(p.ActionIsPressed(controls.ActionMoveLeft)),
+		Y: boolToFloat(p.ActionIsPressed(controls.ActionMoveDown)) - boolToFloat(p.ActionIsPressed(controls.ActionMoveUp)),
+	}.Unit()
+	p.Steer(wish, delta)
+	p.MoveAndSlide(delta, config.Solid)
 
-		p.state.AddToSpace(bullet.Object)
+	// Таймеры и восстановление разброса.
+	pressed := p.ActionIsPressed(controls.ActionShoot)
+	justPressed := pressed && !p.triggerHeld
+	p.triggerHeld = pressed
 
-		// for _, v := range p.s.Controller().ctx.Space.Objects() {
-		// 	if v.HasTags("enemy") {
-		// 		fmt.Println(v.BoundsToSpace(0, 0))
-		// 	}
-		// }
-		p.scene.AddObject(bullet)
-
-		p.Sprite = utils.LoadImage("assets/player/Handgun2.png")
-
-	} else {
-		p.Sprite = utils.LoadImage("assets/player/Handgun1.png")
+	if p.cooldown > 0 {
+		p.cooldown--
+	}
+	if p.recoilFrames > 0 {
+		p.recoilFrames--
+	}
+	if p.flashFrames > 0 {
+		p.flashFrames--
+	}
+	if !pressed {
+		p.spread = recoverSpread(*p.weapons[p.current].feel, p.spread, delta)
 	}
 
-	if p.Position.X < p.squareCamera.minX || p.Position.Y < p.squareCamera.minY {
-		p.state.Cam.FollowTarget(p.Position.X+p.Size.X/2,p.Position.Y+p.Size.Y/2, 320, 240)
-		p.squareCamera = squareCamera{
-			minX: p.Position.X - 50,
-			minY: p.Position.Y - 50,
-			maxX: p.Position.X + 50,
-			maxY: p.Position.Y + 50,
-		}
+	if canFire(*p.weapons[p.current].feel, p.cooldown, pressed, justPressed) {
+		p.fire()
 	}
 
-	if p.Position.X > p.squareCamera.maxX || p.Position.Y > p.squareCamera.maxY {
-		p.state.Cam.FollowTarget(p.Position.X+p.Size.X/2,p.Position.Y+p.Size.Y/2, 320, 240)
-		p.squareCamera = squareCamera{
-			minX: p.Position.X - 50,
-			minY: p.Position.Y - 50,
-			maxX: p.Position.X + 50,
-			maxY: p.Position.Y + 50,
-		}
-	}
-
+	center = p.Center()
+	p.state.Cam.FollowTarget(center.X, center.Y, config.ScreenWidth, config.ScreenHeight)
 	p.state.Cam.Update()
 
 	if check := p.Check(p.Size.X/2, p.Size.Y/2, "floor"); check != nil {
 		p.TileId = gmap.GetTileInSlice(check.Objects[0].Position.X, check.Objects[0].Position.Y)
-		fmt.Println(p.TileId)
 	}
 }
 
-
-// func(p *Player) Move(speed float64, direct string) {
-// 	p.Speed.(direct) = speed
-// 	dx := p.Speed.X
-// 	if check := p.Object.Check(p.Speed.X, p.Speed.Y, "solid"); check != nil {
-// 		fmt.Println("right")
-// 		dx = 0
-// 		p.Speed.X = 0
-// 	}
-// 	p.Object.Position.X += dx
-// }
-
 func (p *Player[ControllerAccessor]) IsDisposed() bool {
 	return false
+}
+
+func (p *Player[ControllerAccessor]) switchWeapon(id weaponID) {
+	if id == p.current {
+		return
+	}
+	p.current = id
+	p.spread = p.weapons[id].feel.SpreadMin // cooldown сохраняется
+}
+
+func (p *Player[ControllerAccessor]) fire() {
+	w := &p.weapons[p.current]
+	f := w.feel
+
+	center := p.Center()
+	angle := shotAngle(p.angle, p.spread, rand.Float64()*2-1)
+	p.scene.AddObject(newBullet(center, angle, f, p.state))
+
+	p.state.Sound.Play(w.shot)
+	p.cooldown = f.FireInterval
+	p.spread = spreadAfterShot(*f, p.spread)
+	p.recoilFrames = f.RecoilFrames
+	p.flashFrames = f.MuzzleFlashFrames
+
+	dir := Vector{X: math.Cos(p.angle), Y: math.Sin(p.angle)}
+	p.state.Cam.Shake(-dir.X, -dir.Y, f.ShakeAmp, f.ShakeJitter, f.ShakeFrames)
+	p.ApplyImpulse(Vector{X: -dir.X * f.PlayerImpulse, Y: -dir.Y * f.PlayerImpulse})
+}
+
+func boolToFloat(b bool) float64 {
+	if b {
+		return 1
+	}
+	return 0
 }

@@ -5,8 +5,8 @@ import (
 	"d_game/controls"
 	"d_game/core/game"
 	"d_game/core/input"
-	"d_game/core/resolve_collision"
 	mainmenuscene "d_game/scenes/main_menu_scene"
+	"d_game/sound"
 	"fmt"
 	"log"
 
@@ -39,8 +39,8 @@ func main() {
 	g.inputSystem.Init(input.SystemConfig{
 		DevicesEnabled: input.AnyDevice,
 	})
+	context.Sound = sound.NewBank()
 	context.Input = g.inputSystem.NewHandler(0, controls.DefaultKeymap)
-	context.Space = resolve_collision.NewSpace(config.SpaceWidth, config.SpaceHigh, config.CellWidth, config.CellHigh)
 
 	game.ChangeScene(context, mainmenuscene.NewMainMenuController(context))
 
@@ -51,11 +51,14 @@ func main() {
 }
 
 func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
-	return 340, 240
+	return config.ScreenWidth, config.ScreenHeight
 }
 
 func (g *Game) Update() error {
 	g.inputSystem.Update()
+	if g.ctx.ConsumeHitStopFrame() {
+		return nil
+	}
 	g.ctx.CurrentScene().UpdateWithDelta(config.UpdateWithDelta)
 	return nil
 }

@@ -1,48 +1,36 @@
 package objects
 
 import (
-	"d_game/core/gobjects"
+	"d_game/config"
 	"d_game/core/gscene"
 	"d_game/core/resolve_collision"
-	utils "d_game/core/utils"
-	"fmt"
+	"d_game/particles"
+	"d_game/sound"
 	"math"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/vector"
 )
 
 type Bullet[ControllerAccessor any] struct {
-	gameObject
-	angle float64
-	posX float64
-	posY float64
-	angleImage float64
-	scene *gscene.Scene[*ControllerAccessor]
-	state *State[ControllerAccessor]
+	center, dir, pos   Vector  // точка выстрела, единичное направление, голова трассера
+	traveled, speed    float64 // путь от center; px/с
+	pending, knockback float64 // доп. путь первого шага (MuzzleOffset); импульс трупу
+	frames             int
+	hit, disposed      bool
+	scene              *gscene.Scene[*ControllerAccessor]
+	state              *State[ControllerAccessor]
 }
 
-// реализация разброса пуль
-// func randRange(min, max int) int {
-//     return rand.Intn(max-min) + min
-// }
-
-func newBullet[ControllerAccessor any](x float64, y float64, angle float64, state *State[ControllerAccessor]) *Bullet[ControllerAccessor] {	
-	angleImage := angle
-	object := resolve_collision.NewObject(x-5/2+math.Cos(angleImage)*10*2, y-5/2+math.Sin(angleImage)*10*2, 5, 5, "bullet")
-	object.SetShape(resolve_collision.NewRectangle(0, 0, 5, 5))
-
+func newBullet[ControllerAccessor any](center Vector, angle float64, f *config.WeaponFeel, state *State[ControllerAccessor]) *Bullet[ControllerAccessor] {
 	return &Bullet[ControllerAccessor]{
-		gameObject: gobjects.Object{
-			Type:      gobjects.Bullet,
-			IsDeleted: false,
-			Sprite:    utils.LoadImage("assets/items/bulletTile.png"),
-			Object:    object,
-		},
-		angle: angleImage,
-		posX: x - 5/2+math.Cos(angleImage)*10*2,
-		posY: y - 5/2+math.Sin(angleImage)*10*2,
-		angleImage: angleImage,
-		state: state,
+		center:    center,
+		dir:       Vector{X: math.Cos(angle), Y: math.Sin(angle)},
+		pos:       center,
+		speed:     f.BulletSpeed,
+		pending:   config.Feel.Player.MuzzleOffset,
+		knockback: f.Knockback,
+		state:     state,
 	}
 }
 
@@ -51,76 +39,121 @@ func (b *Bullet[ControllerAccessor]) Init(s *gscene.Scene[*ControllerAccessor]) 
 	s.AddGraphics(b)
 }
 
+// Draw рисует трассер: сначала свечение, поверх ядро.
 func (b *Bullet[ControllerAccessor]) Draw(screen *ebiten.Image) {
-	tileOption := &ebiten.DrawImageOptions{}
-	tileOption.GeoM.Translate(-float64(b.Size.X)/2, -float64(b.Size.Y)/2)
-	
-	tileOption.GeoM.Rotate(b.angleImage)
-	
-	tileOption.GeoM.Translate(float64(b.posX+5/2), float64(b.posY+5/2))
-	tileOption.GeoM.Translate(b.state.Cam.X, b.state.Cam.Y)
-	screen.DrawImage(b.Sprite, tileOption)
+	muzzle := config.Feel.Player.MuzzleOffset
+	if b.traveled <= muzzle {
+		return // голова ещё внутри ствола
+	}
+	cfg := config.Feel.Bullet
+	tailDist := math.Max(b.traveled-cfg.TracerLength, muzzle)
+
+	camX, camY := b.state.Cam.X, b.state.Cam.Y
+	x0 := float32(b.center.X + b.dir.X*tailDist + camX)
+	y0 := float32(b.center.Y + b.dir.Y*tailDist + camY)
+	x1 := float32(b.pos.X + camX)
+	y1 := float32(b.pos.Y + camY)
+
+	vector.StrokeLine(screen, x0, y0, x1, y1, float32(cfg.GlowWidth), cfg.GlowColor, false)
+	vector.StrokeLine(screen, x0, y0, x1, y1, float32(cfg.TracerWidth), cfg.TracerColor, false)
 }
 
 func (b *Bullet[ControllerAccessor]) Update(delta float64) {
-	b.Object.Update()
-	if b.IsDeleted {
+	if b.hit {
+		b.disposed = true
 		return
 	}
-	dx := math.Cos(b.angle) * 4
-	dy := math.Sin(b.angle) * 4
+	b.frames++
 
-	if check := b.Check(math.Cos(b.angle)*4, 0, "solid"); check != nil {
-		b.IsDeleted = true
-		fmt.Println(1, math.Cos(b.angle)*4)
-		if check.Objects[0].Sprite != nil {
-			check.Objects[0].TriggerChangeSprite(0.1)
+	step := b.speed*delta + b.pending
+	b.pending = 0
+	from := b.pos
+	to := Vector{X: from.X + b.dir.X*step, Y: from.Y + b.dir.Y*step}
+
+	target, hit, found := b.findHit(from, to)
+	if !found {
+		b.pos = to
+		b.traveled += step
+		if b.frames > config.Feel.Bullet.MaxFrames || b.outOfSpace() {
+			b.disposed = true
 		}
-
-		// angle := 3.0
-
-		// if math.Cos(b.angle) < 0 {
-		// 	angle = 0.0
-		// }
-
-		// fragments := NewFragments(
-		// 	utils.LoadImage("assets/BulletProjectile.png"), 10, b.Position.X + dx, b.Position.Y + dy, angle)
-		// b.scene.AddObject(fragments)
+		return
 	}
 
-	if check := b.Check(0, math.Sin(b.angle)*4, "solid"); check != nil {
-		if check.Objects[0].Sprite != nil {
-			check.Objects[0].TriggerChangeSprite(0.1)
-		}
-		b.IsDeleted = true
-
-		// angle := 4.5
-
-		// if math.Sin(b.angle) < 0 {
-		// 	angle = 1.5
-		// }
-
-		// fragments := NewFragments(
-		// 	utils.LoadImage("assets/BulletProjectile.png"), 10, b.Position.X + dx, b.Position.Y + dy, angle)
-		// b.scene.AddObject(fragments)
+	b.pos = hit.Point
+	b.traveled += hit.Dist
+	b.hit = true
+	if target.npc != nil {
+		b.hitNpc(target.npc, hit)
+		return
 	}
-
-	for _, npc := range b.state.NpcLst {
-		if intersection := b.Shape.Intersection(math.Cos(b.angle)*4, math.Sin(b.angle)*4, npc.Shape); intersection != nil {
-			fmt.Println("got it")
-			npc.Sprite = utils.LoadImage("assets/policeman/policeman_dead.png")
-			// npc.angle = b.angle + 1.5
-			b.IsDeleted = true
-			npc.IsDeleted = true
-		}
-	}
-
-	b.Position.X += dx
-	b.Position.Y += dy
-	b.posX += math.Cos(b.angleImage) * 4
-	b.posY += math.Sin(b.angleImage) * 4
+	b.hitWall(target.wall, hit)
 }
 
 func (b *Bullet[ControllerAccessor]) IsDisposed() bool {
-	return b.IsDeleted
+	return b.disposed
+}
+
+type bulletTarget[C any] struct {
+	wall *resolve_collision.Object
+	npc  *Npc[C]
+}
+
+// findHit ищет ближайшее попадание отрезка from→to среди стен (solid) и живых NPC.
+func (b *Bullet[ControllerAccessor]) findHit(from, to Vector) (bulletTarget[ControllerAccessor], resolve_collision.SegmentHit, bool) {
+	var (
+		best   bulletTarget[ControllerAccessor]
+		bestHt resolve_collision.SegmentHit
+		found  bool
+	)
+	consider := func(shape resolve_collision.IShape, t bulletTarget[ControllerAccessor]) {
+		poly, ok := shape.(*resolve_collision.ConvexPolygon)
+		if !ok {
+			return
+		}
+		h, ok := resolve_collision.SegmentPolygonHit(from, to, poly)
+		if ok && (!found || h.Dist < bestHt.Dist) {
+			best, bestHt, found = t, h, true
+		}
+	}
+
+	if b.state.Space != nil {
+		for _, o := range b.state.Space.ObjectsAlongSegment(from, to, config.Solid) {
+			consider(o.Shape, bulletTarget[ControllerAccessor]{wall: o})
+		}
+	}
+	for _, npc := range b.state.NpcLst {
+		if npc.IsDead() {
+			continue
+		}
+		consider(npc.Shape, bulletTarget[ControllerAccessor]{npc: npc})
+	}
+	return best, bestHt, found
+}
+
+func (b *Bullet[ControllerAccessor]) outOfSpace() bool {
+	if b.state.Space == nil {
+		return false
+	}
+	return b.state.Space.Cell(b.state.Space.WorldToSpace(b.pos.X, b.pos.Y)) == nil
+}
+
+func (b *Bullet[ControllerAccessor]) hitNpc(npc *Npc[ControllerAccessor], hit resolve_collision.SegmentHit) {
+	killed := npc.TakeHit(b.dir, b.knockback)
+	b.state.Sound.Play(sound.EnemyHit)
+	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(b.dir.Y, b.dir.X), &config.Feel.Blood, b.state.Effects()))
+	if killed {
+		b.state.RequestHitStop(config.Feel.Impact.HitStopKillFrames)
+	}
+}
+
+func (b *Bullet[ControllerAccessor]) hitWall(wall *resolve_collision.Object, hit resolve_collision.SegmentHit) {
+	if wall.Sprite != nil {
+		wall.TriggerChangeSprite(config.Feel.Impact.WallDamage)
+	}
+	b.state.Sound.Play(sound.WallHit)
+	env := b.state.Effects()
+	reflected := resolve_collision.Reflect(b.dir, hit.Normal)
+	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(reflected.Y, reflected.X), &config.Feel.Sparks, env))
+	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(hit.Normal.Y, hit.Normal.X), &config.Feel.Dust, env))
 }

@@ -3,18 +3,16 @@ package gobjects
 type Type int
 
 const (
-    Player Type = iota
+	Player Type = iota
 	Enemy
 	Bullet
-    Tile
+	Tile
 )
 
-
 type ObjectType interface {
-    Type() Type
+	Type() Type
 }
 
-
-func(t Type) Type() Type {
-    return t
+func (t Type) Type() Type {
+	return t
 }
