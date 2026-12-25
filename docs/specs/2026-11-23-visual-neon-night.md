@@ -261,7 +261,7 @@
   - `legsAngle, stride, moving := legsStep(legsAngle, stride, step, delta, feel)`;
   - `legsFrame = walkFrame(stride, feel, n−1, moving)`.
   Шаг считается по фактическому смещению, поэтому упор в стену даёт покой, а скольжение — шаг.
-- **`legsStep`.** `moving = |step|/delta ≥ MinSpeed`. Если движется: `stride += |step|`, `angle = turnTowards(angle, atan2(step), TurnRate·delta)`. Иначе `stride = 0`, угол сохраняется.
+- **`legsStep`.** `moving = |step| > 0 && delta > 0 && |step|/delta ≥ MinSpeed` (нулевой шаг — всегда покой, даже при `MinSpeed = 0`). Если движется: `stride += |step|`, `angle = turnTowards(angle, atan2(step), TurnRate·delta)`. Иначе `stride = 0`, угол сохраняется.
 - **`walkFrame`.** Если не движется или `walkFrames ≤ 0` — 0. Если `FrameDistance ≤ 0` — 1. Иначе `1 + int(stride/FrameDistance) % walkFrames`.
 - **`turnTowards`.** Поворот по кратчайшей дуге через ±π, без перелёта. При `maxStep ≤ 0` — сразу цель.
 - **`Draw`.** Сначала ноги (кадр `legsFrame`, пивот (8,8), угол `legsAngle`, в центре бокса, без отдачи), потом корпус, как сейчас.
@@ -496,7 +496,7 @@ func firstMapLights() []lighting.Light
 |---|---|---|---|---|---|
 | `assets/player/Handgun1.png`, `Handgun2.png` | 30×16 | 1 | (8,8) — центр головы и плеч = центр хитбокса | корпус, руки, пистолет вдоль +X; конец ствола в (28,8) (`MuzzleOffset` 20); в `*2` вспышка в x 26–29 | `assets/player/player.aseprite` (30×16, 4 кадра с тегами, экспорт каждого кадра в свой PNG) |
 | `assets/player/MachineGun1.png`, `MachineGun2.png` | 30×16 | 1 | (8,8) | то же с автоматом | там же |
-| `assets/player/legs.png` (**новый**) | (1+W)·16 × 16, W = 4–6 | лента: 0 — покой, 1…W — цикл шага | (8,8) кадра | шаг вдоль +X; ступни в радиусе ≤ 7 px от пивота; в покое ступни рядом, симметрично оси y = 8; цвет — тёмные оттенки (`Outline`, тени `Player`) | `assets/player/legs.aseprite` |
+| `assets/player/legs.png` (**новый**) | (1+W)·16 × 16, W = 4–6 | лента: 0 — покой, 1…W — цикл шага | (8,8) кадра | шаг вдоль +X; ступни в радиусе ≤ 7 px от пивота; в покое ступни рядом, симметрично оси y = 8; цвет — тёмные оттенки (`Outline`, тени `Player`). **Сделано (2026-12-25):** W = 6, ступни 5×3 со скруглёнными концами, ряды 5–7 и 9–11; в покое центр ступней x = 7 (под центром корпуса 7,5, а не пивота); смещение левой ступни по X по кадрам 1…6 — 3, 5, 3, −3, −5, −3, у правой — с обратным знаком. В крайних кадрах пятка заходит на 8 px от пивота (не 7): иначе корпус почти целиком закрывает ноги | `assets/player/legs.aseprite` |
 | `assets/policeman/policeman.png` | 16×16 | 1 | (8,8) | охранник сверху, без ног, смотрит +X; форма `Guard`, фонарик в руке вперёд | `assets/policeman/policeman.aseprite` (есть) |
 | `assets/policeman/policeman_dead.png` | 20×20 | 1 | (10,10) | труп сверху, лежит вдоль оси X, голова в +X (при `CorpseAngleOffset = 0` голова — по направлению пули); сейчас там боковой вид — заменить | `assets/policeman/policeman_dead.aseprite` |
 | `assets/policeman/legs.png` (**новый**) | как у игрока | как у игрока | (8,8) | как у игрока, цвет — тени `Guard` | `assets/policeman/legs.aseprite` |
