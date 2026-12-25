@@ -5,6 +5,7 @@ import (
 	"d_game/controls"
 	"d_game/core/game"
 	"d_game/core/input"
+	"d_game/lighting"
 	mainmenuscene "d_game/scenes/main_menu_scene"
 	"d_game/sound"
 	"fmt"
@@ -21,10 +22,12 @@ type state struct {
 type Game struct {
 	inputSystem input.System
 	ctx         *game.Context
+	frame       int // кадры с запуска, для пост-эффекта
+	offscreen   *ebiten.Image
 }
 
 func main() {
-	ebiten.SetWindowSize(900, 800)
+	ebiten.SetWindowSize(1020, 720)
 	ebiten.SetWindowTitle("Ebiten UI Demo")
 	ebiten.SetWindowResizingMode(ebiten.WindowResizingModeEnabled)
 	// ebiten.SetScreenClearedEveryFrame(false)
@@ -56,6 +59,7 @@ func (g *Game) Layout(outsideWidth, outsideHeight int) (int, int) {
 
 func (g *Game) Update() error {
 	g.inputSystem.Update()
+	g.frame++
 	if g.ctx.ConsumeHitStopFrame() {
 		return nil
 	}
@@ -64,6 +68,11 @@ func (g *Game) Update() error {
 }
 
 func (g *Game) Draw(screen *ebiten.Image) {
+	if g.offscreen == nil {
+		g.offscreen = ebiten.NewImage(config.ScreenWidth, config.ScreenHeight)
+	}
+	g.offscreen.Clear()
+	g.ctx.CurrentScene().Draw(g.offscreen)
+	lighting.DrawPost(screen, g.offscreen, g.frame)
 	ebitenutil.DebugPrintAt(screen, fmt.Sprint(ebiten.ActualTPS()), 600, 750)
-	g.ctx.CurrentScene().Draw(screen)
 }

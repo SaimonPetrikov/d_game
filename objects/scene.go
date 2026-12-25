@@ -4,6 +4,7 @@ import (
 	"d_game/camera"
 	"d_game/core/astar"
 	"d_game/core/resolve_collision"
+	"d_game/lighting"
 	"d_game/maps"
 	"d_game/particles"
 	"d_game/sound"
@@ -19,6 +20,7 @@ type State[ControllerAccessor any] struct {
 	Space          *resolve_collision.Space
 	HitStop        *int                  // = &ctx.HitStopFrames
 	Blood          *particles.BloodLayer // слой крови уровня
+	Light          *lighting.Map         // карта освещённости уровня
 	Sound          *sound.Bank           // = ctx.Sound
 }
 

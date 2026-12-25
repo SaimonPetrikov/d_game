@@ -42,4 +42,7 @@ var DefaultKeymap = input.Keymap{
 		input.KeyR,
 		input.KeyGamepadBack,
 	},
+	ActionDebugAlarm: {
+		input.KeyT,
+	},
 }

@@ -8,6 +8,7 @@ import (
 	"d_game/core/gscene"
 	"d_game/core/resolve_collision"
 	utils "d_game/core/utils"
+	"d_game/lighting"
 	"d_game/sound"
 	"math"
 	"strconv"
@@ -39,8 +40,13 @@ type Npc[ControllerAccessor any] struct {
 	dead                    bool
 	flashFrames             int
 	facing, corpseAngle     float64
+	light                   *lighting.Light // фонарик; nil, если света нет
 	landed                  bool
 	spriteAlive, spriteDead *ebiten.Image
+
+	legs              []*ebiten.Image
+	legsAngle, stride float64
+	legsFrame         int
 }
 
 // whiteSilhouette — цветовая матрица белого силуэта (альфа сохраняется).
@@ -73,9 +79,19 @@ func newNpc[ControllerAccessor any](idStart, idFinish int, state *State[Controll
 		state:          state,
 		spriteAlive:    alive,
 		spriteDead:     utils.LoadImage("assets/policeman/policeman_dead.png"),
+		legs:           loadStrip("assets/policeman/legs.png", config.Visual.NpcLegs.FrameSize),
 	}
 	p.targetTile = p.path[0]
 	p.indexTargetTile = 1
+	if state.Light != nil {
+		center := p.Center()
+		p.light = state.Light.Add(lighting.Light{
+			Kind: lighting.KindFlashlight,
+			X:    center.X,
+			Y:    center.Y,
+			Feel: &config.Visual.Lights.Flashlight,
+		})
+	}
 	return p
 }
 
@@ -101,6 +117,9 @@ func (p *Npc[ControllerAccessor]) TakeHit(dir Vector, knockback float64) (killed
 	}
 
 	p.dead = true
+	if p.light != nil {
+		p.light.Off = true
+	}
 	p.RemoveTags("enemy")
 	p.AddTags("corpse")
 	p.Speed = Vector{}
@@ -111,6 +130,9 @@ func (p *Npc[ControllerAccessor]) TakeHit(dir Vector, knockback float64) (killed
 
 func (p *Npc[ControllerAccessor]) Draw(screen *ebiten.Image) {
 	center := p.Center()
+	if !p.dead {
+		drawLegs(screen, p.legs, p.legsFrame, p.legsAngle, center, p.state.Cam.X, p.state.Cam.Y, p.flashFrames > 0)
+	}
 
 	var geom ebiten.GeoM
 	img := p.spriteAlive
@@ -151,6 +173,8 @@ func (p *Npc[ControllerAccessor]) Update(delta float64) {
 		return
 	}
 
+	before := p.Center()
+
 	line := resolve_collision.NewLineFromVector(
 		p.Position,
 		*p.state.PlayerPosition,
@@ -181,6 +205,7 @@ func (p *Npc[ControllerAccessor]) Update(delta float64) {
 	}
 	if len(p.path) < 2 || p.indexTargetTile >= len(p.path) {
 		p.Speed = Vector{}
+		p.afterMove(before, delta)
 		return
 	}
 	p.targetTile = p.path[p.indexTargetTile]
@@ -205,6 +230,26 @@ func (p *Npc[ControllerAccessor]) Update(delta float64) {
 	walk := config.Feel.Npc.WalkSpeed
 	p.Speed = Vector{X: dir.X * walk, Y: dir.Y * walk}
 	p.MoveAndSlide(delta, config.Solid)
+	p.afterMove(before, delta)
+}
+
+// afterMove обновляет ноги и фонарик живого NPC; before — центр до движения.
+func (p *Npc[ControllerAccessor]) afterMove(before Vector, delta float64) {
+	feel := config.Visual.NpcLegs
+	step := p.Center().Sub(before)
+	var moving bool
+	p.legsAngle, p.stride, moving = legsStep(p.legsAngle, p.stride, step, delta, feel)
+	p.legsFrame = walkFrame(p.stride, feel, len(p.legs)-1, moving)
+	p.followLight()
+}
+
+// followLight держит фонарик в центре NPC и по направлению взгляда.
+func (p *Npc[ControllerAccessor]) followLight() {
+	if p.light == nil {
+		return
+	}
+	center := p.Center()
+	p.light.X, p.light.Y, p.light.Angle = center.X, center.Y, p.facing
 }
 
 func (p *Npc[ControllerAccessor]) updateTargetTile() {

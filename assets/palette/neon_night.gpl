@@ -1,0 +1,35 @@
+GIMP Palette
+Name: Neon Night
+Columns: 8
+#
+ 30  16  56	Ambient
+ 20  10  36	Outline
+255 255 255	White
+106  90 154	FloorA
+ 95  80 144	FloorB
+138  58 138	CarpetA
+154  72 152	CarpetB
+ 74  96 128	VaultFloorA
+ 86 112 143	VaultFloorB
+160 138 208	WallTop
+ 90  72 144	WallEdge
+ 42  58 128	Glass
+138  74 112	DeskA
+176 106 152	DeskB
+ 64 192 144	Plant
+192 200 224	Door
+255  63 164	NeonPink
+ 63 240 255	NeonCyan
+111 224 255	LampHall
+255 112 216	LampOffice
+184 144 255	LampCorridor
+128 176 255	LampVault
+255 154  64	Street
+255 240 208	Flashlight
+255  79 216	Player
+ 63 109 255	Guard
+240 192 144	Skin
+192  16  46	Blood
+ 96   8  24	BloodDark
+255  26  38	Alarm
+ 42  92 255	PoliceBlue

@@ -9,6 +9,7 @@ import (
 	"d_game/core/input"
 	"d_game/core/resolve_collision"
 	utils "d_game/core/utils"
+	"d_game/lighting"
 	"d_game/sound"
 	"math"
 	"math/rand"
@@ -34,6 +35,12 @@ type Player[ControllerAccessor any] struct {
 	triggerHeld  bool
 	recoilFrames int
 	flashFrames  int
+
+	legs              []*ebiten.Image
+	legsAngle, stride float64
+	legsFrame         int
+
+	light *lighting.Light // свет вокруг игрока; nil, если света нет
 }
 
 func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[ControllerAccessor]) *Player[ControllerAccessor] {
@@ -67,10 +74,19 @@ func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[Cont
 			utils.LoadImage("assets/player/MachineGun2.png"),
 		},
 	}
+	p.legs = loadStrip("assets/player/legs.png", config.Visual.PlayerLegs.FrameSize)
 	p.spread = p.weapons[p.current].feel.SpreadMin
 	start := p.Center()
 	p.TileId = gmap.GetTileInSlice(start.X, start.Y)
 	p.Sprite = p.weapons[p.current].sprites[0]
+	if state.Light != nil {
+		p.light = state.Light.Add(lighting.Light{
+			Kind: lighting.KindLamp,
+			X:    start.X,
+			Y:    start.Y,
+			Feel: &config.Visual.Lights.Player,
+		})
+	}
 
 	// sceneState.Player = p
 
@@ -98,6 +114,8 @@ func (p *Player[ControllerAccessor]) Draw(screen *ebiten.Image) {
 	tileOption.GeoM.Rotate(p.angle)
 
 	center := p.Center()
+	// ноги под корпусом, без отдачи
+	drawLegs(screen, p.legs, p.legsFrame, p.legsAngle, center, p.state.Cam.X, p.state.Cam.Y, false)
 	tileOption.GeoM.Translate(center.X, center.Y)
 
 	// откат спрайта против направления выстрела
@@ -129,7 +147,10 @@ func (p *Player[ControllerAccessor]) Update(delta float64) {
 		Y: boolToFloat(p.ActionIsPressed(controls.ActionMoveDown)) - boolToFloat(p.ActionIsPressed(controls.ActionMoveUp)),
 	}.Unit()
 	p.Steer(wish, delta)
+	before := p.Center()
 	p.MoveAndSlide(delta, config.Solid)
+	p.updateLegs(before, delta)
+	p.followLight()
 
 	// Таймеры и восстановление разброса.
 	pressed := p.ActionIsPressed(controls.ActionShoot)
@@ -191,6 +212,27 @@ func (p *Player[ControllerAccessor]) fire() {
 	dir := Vector{X: math.Cos(p.angle), Y: math.Sin(p.angle)}
 	p.state.Cam.Shake(-dir.X, -dir.Y, f.ShakeAmp, f.ShakeJitter, f.ShakeFrames)
 	p.ApplyImpulse(Vector{X: -dir.X * f.PlayerImpulse, Y: -dir.Y * f.PlayerImpulse})
+
+	offset := config.Visual.Lights.MuzzleOffset
+	p.state.Light.Flash(center.X+dir.X*offset, center.Y+dir.Y*offset, &config.Visual.Lights.Muzzle, f.MuzzleFlashFrames)
+}
+
+// updateLegs двигает анимацию ног по смещению от точки before.
+func (p *Player[ControllerAccessor]) updateLegs(before Vector, delta float64) {
+	feel := config.Visual.PlayerLegs
+	step := p.Center().Sub(before)
+	var moving bool
+	p.legsAngle, p.stride, moving = legsStep(p.legsAngle, p.stride, step, delta, feel)
+	p.legsFrame = walkFrame(p.stride, feel, len(p.legs)-1, moving)
+}
+
+// followLight держит свет в центре игрока.
+func (p *Player[ControllerAccessor]) followLight() {
+	if p.light == nil {
+		return
+	}
+	center := p.Center()
+	p.light.X, p.light.Y = center.X, center.Y
 }
 
 func boolToFloat(b bool) float64 {

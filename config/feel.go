@@ -143,8 +143,8 @@ var Feel = FeelConfig{
 		TracerLength: 12,
 		TracerWidth:  1,
 		GlowWidth:    3,
-		TracerColor:  color.RGBA{R: 255, G: 240, B: 180, A: 255},
-		GlowColor:    color.RGBA{R: 90, G: 70, B: 30, A: 90},
+		TracerColor:  Pal.Flashlight,
+		GlowColor:    Premul(Pal.Street, 90),
 	},
 	Npc: NpcFeel{
 		WalkSpeed:         24,
@@ -166,12 +166,8 @@ var Feel = FeelConfig{
 		SpeedMin: 60, SpeedMax: 240,
 		Friction: 900,
 		LifeMin:  8, LifeMax: 24,
-		Size: 1,
-		Colors: []color.RGBA{
-			{R: 120, G: 10, B: 15, A: 255},
-			{R: 150, G: 15, B: 20, A: 255},
-			{R: 90, G: 5, B: 10, A: 255},
-		},
+		Size:      1,
+		Colors:    colorList(Pal.BloodDark, Pal.BloodDark, Pal.Blood),
 		Collide:   true,
 		Stamp:     true,
 		StampSize: 2,
@@ -182,12 +178,8 @@ var Feel = FeelConfig{
 		SpeedMin: 90, SpeedMax: 260,
 		Friction: 1200,
 		LifeMin:  4, LifeMax: 9,
-		Size: 1,
-		Colors: []color.RGBA{
-			{R: 255, G: 255, B: 255, A: 255},
-			{R: 255, G: 230, B: 90, A: 255},
-			{R: 255, G: 150, B: 40, A: 255},
-		},
+		Size:    1,
+		Colors:  colorList(Pal.White, Pal.Flashlight, Pal.Street),
 		FadeOut: true,
 	},
 	Dust: ParticleFeel{
@@ -198,11 +190,7 @@ var Feel = FeelConfig{
 		LifeMin:  14, LifeMax: 28,
 		Size: 1,
 		// premultiplied alpha
-		Colors: []color.RGBA{
-			{R: 90, G: 90, B: 90, A: 120},
-			{R: 70, G: 70, B: 70, A: 90},
-			{R: 110, G: 110, B: 110, A: 140},
-		},
+		Colors:  colorList(Premul(Pal.WallEdge, 120), Premul(Pal.WallEdge, 90), Premul(Pal.WallTop, 110)),
 		FadeOut: true,
 	},
 	Sound: SoundFeel{

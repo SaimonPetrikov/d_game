@@ -9,6 +9,7 @@ import (
 	"d_game/core/gobjects"
 	"d_game/core/gscene"
 	"d_game/core/resolve_collision"
+	"d_game/lighting"
 	"d_game/objects"
 	"d_game/particles"
 )
@@ -49,6 +50,14 @@ func (c *LevelController) Init(s *gscene.RootScene[*LevelController]) {
 	)
 	s.AddGraphics(sceneState.Blood)
 
+	sceneState.Light = lighting.NewMap(sceneState.Cam, config.ScreenWidth, config.ScreenHeight)
+	for _, room := range firstMapRooms() {
+		sceneState.Light.AddRoom(room)
+	}
+	for _, light := range firstMapLights() {
+		sceneState.Light.Add(light)
+	}
+
 	factory := objects.NewFactory(s)
 	factory.State = sceneState
 	factory.State.Space = c.ctx.Space
@@ -68,6 +77,8 @@ func (c *LevelController) Init(s *gscene.RootScene[*LevelController]) {
 	player := factory.CreatePlayer(c.ctx.Input)
 	factory.State.AddToSpace(player.Object)
 	s.AddObject(player)
+	// Свет после игрока: всё созданное позже (трассеры, частицы) рисуется поверх.
+	s.AddGraphics(sceneState.Light)
 
 	factory.State.PlayerPosition = &player.Position
 	factory.State.PlayerTile = &player.TileId
@@ -88,5 +99,10 @@ func (c *LevelController) Update(delta float64) {
 		// Старая сцена дорабатывает тик: отключаем её hit-stop, чтобы он не попал в новый уровень.
 		sceneState.HitStop = nil
 		game.ChangeScene(c.ctx, NewLevelController(c.ctx))
+		return
 	}
+	if c.ctx.Input.ActionIsJustPressed(controls.ActionDebugAlarm) {
+		sceneState.Light.SetAlarm(sceneState.Light.Alarm().Next())
+	}
+	sceneState.Light.Update(delta)
 }

@@ -60,7 +60,7 @@ func NewBurst[C any](x, y, angle float64, p *config.ParticleFeel, env Env) *Burs
 		if p.LifeMax > p.LifeMin {
 			life += rand.Intn(p.LifeMax - p.LifeMin + 1)
 		}
-		clr := color.RGBA{R: 255, G: 255, B: 255, A: 255}
+		clr := config.Pal.White
 		if len(p.Colors) > 0 {
 			clr = p.Colors[rand.Intn(len(p.Colors))]
 		}
@@ -150,12 +150,10 @@ func (b *Burst[C]) Draw(screen *ebiten.Image) {
 		if b.feel.FadeOut && pt.lifeMax > 0 {
 			// цвета premultiplied — масштабируем все 4 канала
 			k := float64(pt.life) / float64(pt.lifeMax)
-			clr = color.RGBA{
-				R: uint8(float64(clr.R) * k),
-				G: uint8(float64(clr.G) * k),
-				B: uint8(float64(clr.B) * k),
-				A: uint8(float64(clr.A) * k),
-			}
+			clr.R = uint8(float64(clr.R) * k)
+			clr.G = uint8(float64(clr.G) * k)
+			clr.B = uint8(float64(clr.B) * k)
+			clr.A = uint8(float64(clr.A) * k)
 		}
 		vector.DrawFilledRect(screen, float32(pt.x+camX), float32(pt.y+camY), size, size, clr, false)
 	}

@@ -141,6 +141,7 @@ func (b *Bullet[ControllerAccessor]) outOfSpace() bool {
 func (b *Bullet[ControllerAccessor]) hitNpc(npc *Npc[ControllerAccessor], hit resolve_collision.SegmentHit) {
 	killed := npc.TakeHit(b.dir, b.knockback)
 	b.state.Sound.Play(sound.EnemyHit)
+	b.state.Light.Flash(hit.Point.X, hit.Point.Y, &config.Visual.Lights.Hit, config.Feel.Impact.NpcFlashFrames)
 	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(b.dir.Y, b.dir.X), &config.Feel.Blood, b.state.Effects()))
 	if killed {
 		b.state.RequestHitStop(config.Feel.Impact.HitStopKillFrames)
@@ -152,6 +153,13 @@ func (b *Bullet[ControllerAccessor]) hitWall(wall *resolve_collision.Object, hit
 		wall.TriggerChangeSprite(config.Feel.Impact.WallDamage)
 	}
 	b.state.Sound.Play(sound.WallHit)
+	// Точка попадания лежит на грани стены: сдвигаем вспышку в комнату стрелка.
+	lights := &config.Visual.Lights
+	b.state.Light.Flash(
+		hit.Point.X+hit.Normal.X*lights.SparkBackoff,
+		hit.Point.Y+hit.Normal.Y*lights.SparkBackoff,
+		&lights.Spark, lights.SparkFrames,
+	)
 	env := b.state.Effects()
 	reflected := resolve_collision.Reflect(b.dir, hit.Normal)
 	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(reflected.Y, reflected.X), &config.Feel.Sparks, env))

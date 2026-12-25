@@ -16,4 +16,5 @@ const (
 	// Эти действия понадобятся позднее.
 	ActionConfirm
 	ActionRestart
+	ActionDebugAlarm
 )
