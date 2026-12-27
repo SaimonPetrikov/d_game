@@ -66,6 +66,8 @@ func (p *Npc[ControllerAccessor]) enter(next aiState) {
 	case aiReact:
 		p.timer = config.Feel.Npc.ReactionFrames
 		p.Speed = Vector{}
+	case aiCombat:
+		p.combatOnPath = false
 	case aiInvestigate:
 		if prev == aiReact || prev == aiCombat {
 			p.goal = p.lastSeen
@@ -128,9 +130,7 @@ func (p *Npc[ControllerAccessor]) act(delta float64, sees bool) {
 		p.Speed = Vector{}
 		to := p.lastSeen.Sub(p.Center())
 		if to.Magnitude() > feel.StopDistance {
-			// При прямой видимости путь свободен, A* не нужен.
-			dir := to.Unit()
-			p.Speed = Vector{X: dir.X * feel.RunSpeed, Y: dir.Y * feel.RunSpeed}
+			p.chase(to.Unit(), delta)
 		}
 		look = p.angleTo(p.lastSeen)
 	case aiInvestigate:
@@ -154,6 +154,22 @@ func (p *Npc[ControllerAccessor]) act(delta float64, sees bool) {
 			p.fire(shotAngle(toPlayer, config.Feel.NpcPistol.SpreadMin, rand.Float64()*2-1))
 		}
 	}
+}
+
+// chase ведёт охранника к lastSeen: напрямую по dir, если бокс пройдёт, иначе по пути к тайлу игрока.
+func (p *Npc[ControllerAccessor]) chase(dir Vector, delta float64) {
+	speed := config.Feel.Npc.RunSpeed
+	if p.corridorClear(p.lastSeen) {
+		p.combatOnPath = false
+		p.Speed = Vector{X: dir.X * speed, Y: dir.Y * speed}
+		return
+	}
+	// Не каждый кадр: setPathTo начинает путь заново, и охранник срезал бы углы.
+	if tile := tileOf(p.lastSeen); !p.combatOnPath || tile != p.pathTo {
+		p.combatOnPath = true
+		p.setPathTo(tile)
+	}
+	p.followPath(speed, delta)
 }
 
 // fire — выстрел из пистолета под углом angle. Камера не трясётся: это эффект оружия игрока.

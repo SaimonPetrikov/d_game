@@ -41,6 +41,22 @@ func lineOfSight(sp *resolve_collision.Space, from, to Vector) bool {
 	return true
 }
 
+// corridorClear — пройдёт ли бокс по прямой до to: прямая видимость по центру и по двум краям.
+func (p *Npc[ControllerAccessor]) corridorClear(to Vector) bool {
+	from := p.Center()
+	n := to.Sub(from).Unit()
+	n = Vector{X: -n.Y, Y: n.X}
+	// Опорное расстояние квадратного бокса вдоль нормали.
+	half := p.Size.X / 2 * (math.Abs(n.X) + math.Abs(n.Y))
+	for _, k := range []float64{0, half, -half} {
+		shift := Vector{X: n.X * k, Y: n.Y * k}
+		if !lineOfSight(p.state.Space, from.Add(shift), to.Add(shift)) {
+			return false
+		}
+	}
+	return true
+}
+
 // canSee — виден ли игрок; target — центр игрока.
 func (p *Npc[ControllerAccessor]) canSee() (target Vector, ok bool) {
 	pl := p.state.Player

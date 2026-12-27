@@ -550,11 +550,9 @@ func TestNpcDeadDoesNotAct(t *testing.T) {
 	}
 }
 
-// P5 считает, что в бою путь к видимому игроку свободен, а MoveAndSlide скользит по углам.
-// Это не так, когда луч из центров проходит мимо угла стены ближе половины бокса (4 px) и
-// скорость направлена строго по одной оси: охранник упирается и стоит (но продолжает стрелять).
+// Регресс (P5): луч из центров проходит мимо угла стены ближе половины бокса, и при движении
+// строго по оси охранник упирался в угол и стоял.
 func TestNpcCombatDoesNotSnagOnWallCorner(t *testing.T) {
-	t.Skip("известное поведение: npc_ai.go, ветка aiCombat — прямое движение цепляется боксом за угол стены")
 	t.Parallel()
 	w := newWorld(t, at(12, 4)) // нижняя грань стены y = 80
 	p := w.guard(t, 0, at(10, 5))
@@ -569,5 +567,90 @@ func TestNpcCombatDoesNotSnagOnWallCorner(t *testing.T) {
 	}
 	if d := p.Center().Distance(pl.Center()); d > config.Feel.Npc.StopDistance+1 {
 		t.Errorf("охранник застрял в %v, до игрока %.1f px", p.Center(), d)
+	}
+}
+
+// guardNearCorner ставит охранника боком к стене: центр y = 82, бокс 78..86, игрок на 120 px восточнее.
+func guardNearCorner(t *testing.T, walls ...int) (*world, *Npc[testCtrl], *Player[testCtrl]) {
+	t.Helper()
+	w := newWorld(t, walls...)
+	p := w.guard(t, 0, at(10, 5))
+	p.Position.Y -= 6
+	p.Object.Update()
+	c := p.Center()
+	pl := w.player(t, Vector{X: c.X + 120, Y: c.Y})
+	pl.health = 1000
+	p.ai = aiCombat
+	return w, p, pl
+}
+
+// P5: напрямую — только при свободном коридоре ширины бокса.
+func TestNpcCombatCorridor(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		walls    []int
+		wantPath bool
+	}{
+		{"открытое место", nil, false},
+		{"стена в стороне от коридора", []int{at(12, 3)}, false},
+		{"стена у верхнего края коридора", []int{at(12, 4)}, true},
+		{"стена у нижнего края коридора", []int{at(12, 6)}, false},
+		{"стена у края рядом с игроком", []int{at(15, 4)}, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			w, p, pl := guardNearCorner(t, tt.walls...)
+			to := pl.Center().Sub(p.Center()).Unit()
+			w.step()
+			if p.ai != aiCombat {
+				t.Fatalf("ai = %d, want combat", p.ai)
+			}
+			if p.combatOnPath != tt.wantPath || (len(w.state.PathMap) > 0) != tt.wantPath {
+				t.Fatalf("combatOnPath=%v PathMap=%d, want path %v", p.combatOnPath, len(w.state.PathMap), tt.wantPath)
+			}
+			if math.Abs(p.Speed.Magnitude()-config.Feel.Npc.RunSpeed) > 1e-9 {
+				t.Errorf("Speed = %v, want RunSpeed", p.Speed)
+			}
+			direct := p.Speed.Unit().Distance(to) < 1e-9
+			if direct == tt.wantPath {
+				t.Errorf("Speed = %v, направление на игрока %v", p.Speed, to)
+			}
+		})
+	}
+}
+
+// P5: путь пересчитывается только при смене тайла игрока или переходе с прямого движения.
+func TestNpcCombatPathRebuild(t *testing.T) {
+	t.Parallel()
+	w, p, pl := guardNearCorner(t, at(15, 4))
+	w.step()
+	if !p.combatOnPath || p.pathTo != tileOf(pl.Center()) || p.indexTargetTile != 1 {
+		t.Fatalf("combatOnPath=%v pathTo=%d index=%d", p.combatOnPath, p.pathTo, p.indexTargetTile)
+	}
+	prev := p.indexTargetTile
+	// Дольше нельзя: спустившись по пути, охранник освободит коридор и побежит напрямую.
+	for i := 0; i < 25; i++ {
+		w.step()
+		if !p.combatOnPath || p.indexTargetTile < prev {
+			t.Fatalf("кадр %d: combatOnPath=%v index %d -> %d", i, p.combatOnPath, prev, p.indexTargetTile)
+		}
+		prev = p.indexTargetTile
+	}
+	if prev < 2 {
+		t.Fatalf("indexTargetTile = %d, путь пересчитывался", prev)
+	}
+
+	pl.Position.X -= 16
+	pl.Object.Update()
+	w.step()
+	if p.pathTo != tileOf(pl.Center()) || p.indexTargetTile != 1 {
+		t.Errorf("новый тайл: pathTo=%d index=%d", p.pathTo, p.indexTargetTile)
+	}
+
+	p.enter(aiCombat)
+	if p.combatOnPath {
+		t.Error("вход в бой сбрасывает combatOnPath")
 	}
 }

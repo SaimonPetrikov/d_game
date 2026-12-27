@@ -41,7 +41,8 @@ type Npc[ControllerAccessor any] struct {
 
 	path            []astar.Pather // только чтение: срез общий с кэшем
 	indexTargetTile int
-	pathTo          int // тайл цели текущего пути; -1 — нет
+	pathTo          int  // тайл цели текущего пути; -1 — нет
+	combatOnPath    bool // в бою идёт по пути, а не напрямую
 
 	cooldown, recoilFrames, shotFrames int
 
