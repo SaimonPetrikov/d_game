@@ -20,8 +20,10 @@ const testDelta = 1.0 / 60
 
 func newTestPlayer(x, y float64, light *lighting.Light) *Player[testCtrl] {
 	size := config.Feel.Player.Hitbox
+	obj := resolve_collision.NewObject(x, y, size, size, "player")
+	obj.SetShape(resolve_collision.NewRectangle(x, y, size, size))
 	return &Player[testCtrl]{
-		gameObject: gobjects.Object{Object: resolve_collision.NewObject(x, y, size, size, "player")},
+		gameObject: gobjects.Object{Object: obj},
 		state:      &State[testCtrl]{},
 		light:      light,
 	}

@@ -91,3 +91,80 @@ func TestStateAddToSpace(t *testing.T) {
 		t.Error("объект должен быть добавлен в Space")
 	}
 }
+
+// AC-4.1
+func TestNoise(t *testing.T) {
+	t.Parallel()
+	const radius = 100.0
+	source := Vector{X: 100, Y: 100}
+	tests := []struct {
+		name     string
+		at       Vector // центр охранника
+		radius   float64
+		dead     bool
+		isSource bool
+		want     bool
+	}{
+		{"рядом", Vector{X: 110, Y: 100}, radius, false, false, true},
+		{"ровно на радиусе", Vector{X: 200, Y: 100}, radius, false, false, true},
+		{"чуть дальше", Vector{X: 200.01, Y: 100}, radius, false, false, false},
+		{"по диагонали на радиусе", Vector{X: 160, Y: 180}, radius, false, false, true},
+		{"источник не слышит", source, radius, false, true, false},
+		{"мёртвый не слышит", source, radius, true, false, false},
+		{"radius 0", source, 0, false, false, false},
+		{"отрицательный radius", source, -10, false, false, false},
+		{"огромный radius", Vector{X: 1e6, Y: 1e6}, 1e9, false, false, true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := newTestNpc(t, nil, tt.at.X-4, tt.at.Y-4, 1)
+			p.dead = tt.dead
+			s := &State[testCtrl]{NpcLst: []*Npc[testCtrl]{p}}
+			var src *Npc[testCtrl]
+			if tt.isSource {
+				src = p
+			}
+			s.Noise(source, tt.radius, src)
+			if p.heard != tt.want {
+				t.Fatalf("heard = %v, want %v", p.heard, tt.want)
+			}
+			if tt.want && p.heardAt != source {
+				t.Errorf("heardAt = %v", p.heardAt)
+			}
+		})
+	}
+	t.Run("пустой NpcLst", func(t *testing.T) {
+		t.Parallel()
+		(&State[testCtrl]{}).Noise(source, radius, nil)
+	})
+}
+
+// AC-4.2
+func TestNpcHear(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name      string
+		dead      bool
+		points    []Vector
+		wantHeard bool
+		wantAt    Vector
+	}{
+		{"один", false, []Vector{{X: 1}}, true, Vector{X: 1}},
+		{"два подряд — последняя точка", false, []Vector{{X: 1}, {Y: 2}}, true, Vector{Y: 2}},
+		{"мёртвый", true, []Vector{{X: 1}}, false, Vector{}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := newTestNpc(t, nil, 0, 0, 1)
+			p.dead = tt.dead
+			for _, v := range tt.points {
+				p.Hear(v)
+			}
+			if p.heard != tt.wantHeard || p.heardAt != tt.wantAt {
+				t.Errorf("heard=%v heardAt=%v", p.heard, p.heardAt)
+			}
+		})
+	}
+}
