@@ -3,46 +3,55 @@ package objects
 import (
 	"d_game/config"
 	"d_game/core/astar"
-	"d_game/core/gmap"
 	"d_game/core/gobjects"
 	"d_game/core/gscene"
 	"d_game/core/resolve_collision"
 	utils "d_game/core/utils"
 	"d_game/lighting"
 	"d_game/sound"
+	"log"
 	"math"
-	"strconv"
 
 	"github.com/hajimehoshi/ebiten/v2"
 	"github.com/hajimehoshi/ebiten/v2/colorm"
 )
 
-// type Npc interface {
-// 	pathFind()
-// 	setTarget()
-// }
-
-// type PatrolledArea struct {
-// 	tiles     []maps.TileMapI
-// 	startArea maps.TileMapI
-// 	nextArea  maps.TileMapI
-// }
+// GuardSpec — пост (одна точка) или маршрут (2+ точки, по кругу). Индексы тайлов: строка·30 + столбец.
+type GuardSpec struct {
+	Route  []int
+	Facing float64 // взгляд на посту; у маршрута не используется
+}
 
 type Npc[ControllerAccessor any] struct {
 	gameObject
-	health          int
-	path            []astar.Pather
-	targetTile      astar.Pather
+	health int
+	state  *State[ControllerAccessor]
+	scene  *gscene.Scene[*ControllerAccessor] // для пуль; ставится в Init
+
+	spec     GuardSpec
+	ai       aiState
+	timer    int    // кадры реакции или осмотра
+	waypoint int    // индекс цели в spec.Route
+	goal     Vector // точка проверки
+	lastSeen Vector // где последний раз видел игрока (центр)
+	heard    bool   // был Hear с прошлого Update
+	heardAt  Vector
+	arrived  bool // путь пройден или его нет
+	lookBase float64
+
+	path            []astar.Pather // только чтение: срез общий с кэшем
 	indexTargetTile int
-	needFindTarget  bool
-	state           *State[ControllerAccessor]
+	pathTo          int // тайл цели текущего пути; -1 — нет
+
+	cooldown, recoilFrames, shotFrames int
 
 	dead                    bool
 	flashFrames             int
 	facing, corpseAngle     float64
 	light                   *lighting.Light // фонарик; nil, если света нет
 	landed                  bool
-	spriteAlive, spriteDead *ebiten.Image
+	spriteAlive, spriteShot *ebiten.Image
+	spriteDead              *ebiten.Image
 
 	legs              []*ebiten.Image
 	legsAngle, stride float64
@@ -57,32 +66,41 @@ var whiteSilhouette = func() colorm.ColorM {
 	return cm
 }()
 
-func newNpc[ControllerAccessor any](idStart, idFinish int, state *State[ControllerAccessor]) *Npc[ControllerAccessor] {
-	//finish
-	from := state.Tiles[idFinish]
-	//start
-	to := state.Tiles[idStart]
+func newNpc[ControllerAccessor any](spec GuardSpec, state *State[ControllerAccessor]) *Npc[ControllerAccessor] {
+	if len(spec.Route) == 0 {
+		log.Fatalf("objects: guard route is empty")
+	}
+	for _, id := range spec.Route {
+		if id < 0 || id >= len(state.Tiles) || state.Tiles[id].IsResolveCollision() {
+			log.Fatalf("objects: guard route tile %d is outside the map or a wall", id)
+		}
+	}
+	start := state.Tiles[spec.Route[0]]
+	x, y := start.GetPosX(), start.GetPosY()
 
-	path, _, _ := astar.Path(from.GetTile(), to.GetTile())
-
-	object := resolve_collision.NewObject(path[0].GetPosX(), path[0].GetPosY(), 8, 8, "enemy")
-	object.SetShape(resolve_collision.NewRectangle(path[0].GetPosX(), path[0].GetPosY(), 8, 8))
+	object := resolve_collision.NewObject(x, y, 8, 8, "enemy")
+	object.SetShape(resolve_collision.NewRectangle(x, y, 8, 8))
 	alive := utils.LoadImage("assets/policeman/policeman.png")
 	p := &Npc[ControllerAccessor]{
 		health: 1,
-		path:   path,
 		gameObject: gobjects.Object{
 			Sprite: alive,
 			Object: object,
 		},
-		needFindTarget: true,
-		state:          state,
-		spriteAlive:    alive,
-		spriteDead:     utils.LoadImage("assets/policeman/policeman_dead.png"),
-		legs:           loadStrip("assets/policeman/legs.png", config.Visual.NpcLegs.FrameSize),
+		state:       state,
+		spec:        spec,
+		pathTo:      -1,
+		spriteAlive: alive,
+		spriteShot:  utils.LoadImage("assets/policeman/policeman_shot.png"),
+		spriteDead:  utils.LoadImage("assets/policeman/policeman_dead.png"),
+		legs:        loadStrip("assets/policeman/legs.png", config.Visual.NpcLegs.FrameSize),
 	}
-	p.targetTile = p.path[0]
-	p.indexTargetTile = 1
+	p.facing = spec.Facing
+	if len(spec.Route) > 1 {
+		p.waypoint = 1
+		from, to := state.Tiles[spec.Route[0]], state.Tiles[spec.Route[1]]
+		p.facing = math.Atan2(to.GetPosY()-from.GetPosY(), to.GetPosX()-from.GetPosX())
+	}
 	if state.Light != nil {
 		center := p.Center()
 		p.light = state.Light.Add(lighting.Light{
@@ -91,17 +109,27 @@ func newNpc[ControllerAccessor any](idStart, idFinish int, state *State[Controll
 			Y:    center.Y,
 			Feel: &config.Visual.Lights.Flashlight,
 		})
+		p.followLight()
 	}
 	return p
 }
 
 func (p *Npc[ControllerAccessor]) Init(s *gscene.Scene[*ControllerAccessor]) {
 	//todo вынести в event
+	p.scene = s
 	s.AddGraphics(p)
 }
 
 func (p *Npc[ControllerAccessor]) IsDead() bool {
 	return p.dead
+}
+
+// Hear — охранник услышал выстрел в точке at; учитывается в ближайшем Update.
+func (p *Npc[ControllerAccessor]) Hear(at Vector) {
+	if p.dead {
+		return
+	}
+	p.heard, p.heardAt = true, at
 }
 
 // TakeHit принимает попадание пули с направлением dir. Возвращает true, если NPC убит этим попаданием.
@@ -143,11 +171,19 @@ func (p *Npc[ControllerAccessor]) Draw(screen *ebiten.Image) {
 		geom.Translate(-10, -10)
 		geom.Rotate(p.corpseAngle)
 	default:
-		// 16x16, ось вращения в центре спрайта
+		if p.shotFrames > 0 && !p.dead {
+			img = p.spriteShot
+		}
+		// ось вращения спрайта — в (8, 8)
 		geom.Translate(-8, -8)
 		geom.Rotate(p.facing)
 	}
 	geom.Translate(center.X, center.Y)
+	// откат спрайта против направления выстрела
+	if f := &config.Feel.NpcPistol; !p.dead && p.recoilFrames > 0 && f.RecoilFrames > 0 {
+		kick := f.RecoilKick * float64(p.recoilFrames) / float64(f.RecoilFrames)
+		geom.Translate(-math.Cos(p.facing)*kick, -math.Sin(p.facing)*kick)
+	}
 	geom.Translate(p.state.Cam.X, p.state.Cam.Y)
 
 	if p.flashFrames > 0 {
@@ -160,6 +196,15 @@ func (p *Npc[ControllerAccessor]) Draw(screen *ebiten.Image) {
 func (p *Npc[ControllerAccessor]) Update(delta float64) {
 	if p.flashFrames > 0 {
 		p.flashFrames--
+	}
+	if p.cooldown > 0 {
+		p.cooldown--
+	}
+	if p.recoilFrames > 0 {
+		p.recoilFrames--
+	}
+	if p.shotFrames > 0 {
+		p.shotFrames--
 	}
 
 	if p.dead {
@@ -175,61 +220,19 @@ func (p *Npc[ControllerAccessor]) Update(delta float64) {
 
 	before := p.Center()
 
-	line := resolve_collision.NewLineFromVector(
-		p.Position,
-		*p.state.PlayerPosition,
-	)
-	notSeeYou := false
-	// TODO запускать проверку один раз на тайл в маршруте
-	// возможно ограничивать линию максимальной дистанцией
-	for _, t := range p.state.Tiles {
-		if t.IsResolveCollision() {
-			if poly, isPoly := t.GetObject().Shape.(*resolve_collision.ConvexPolygon); isPoly {
-				for _, otherLine := range poly.Lines() {
-					_, ok := line.IntersectionPointsLine(otherLine)
-					if !notSeeYou && ok {
-						notSeeYou = true
-					}
-				}
-			}
-		}
+	target, sees := p.canSee()
+	if sees {
+		p.lastSeen = target
 	}
+	sense := aiSense{sees: sees, heard: p.heard, timerDone: p.timer <= 0, arrived: p.arrived}
+	next := nextAIState(p.ai, sense)
+	// Новый шум во время проверки — повторный вход с новой целью.
+	if next != p.ai || (next == aiInvestigate && sense.heard) {
+		p.enter(next)
+	}
+	p.heard = false
 
-	if !notSeeYou {
-		p.needFindTarget = false
-		p.updateTargetTile()
-	}
-
-	if notSeeYou {
-		p.needFindTarget = true
-	}
-	if len(p.path) < 2 || p.indexTargetTile >= len(p.path) {
-		p.Speed = Vector{}
-		p.afterMove(before, delta)
-		return
-	}
-	p.targetTile = p.path[p.indexTargetTile]
-
-	xDiff := math.Abs(p.Object.Position.X - p.targetTile.GetPosX())
-	yDiff := math.Abs(p.Object.Position.Y - p.targetTile.GetPosY())
-	if xDiff < 3 && yDiff < 3 {
-		if p.indexTargetTile < len(p.path)-1 {
-			p.indexTargetTile++
-			p.targetTile = p.path[p.indexTargetTile]
-		}
-	}
-
-	toTarget := Vector{
-		X: p.targetTile.GetPosX() - p.Position.X,
-		Y: p.targetTile.GetPosY() - p.Position.Y,
-	}
-	if toTarget.X != 0 || toTarget.Y != 0 {
-		p.facing = math.Atan2(toTarget.Y, toTarget.X)
-	}
-	dir := toTarget.Unit()
-	walk := config.Feel.Npc.WalkSpeed
-	p.Speed = Vector{X: dir.X * walk, Y: dir.Y * walk}
-	p.MoveAndSlide(delta, config.Solid)
+	p.act(delta, sees)
 	p.afterMove(before, delta)
 }
 
@@ -250,29 +253,6 @@ func (p *Npc[ControllerAccessor]) followLight() {
 	}
 	center := p.Center()
 	p.light.X, p.light.Y, p.light.Angle = center.X, center.Y, p.facing
-}
-
-func (p *Npc[ControllerAccessor]) updateTargetTile() {
-	npcTileId := gmap.GetTileInSlice(p.Position.X, p.Position.Y)
-	playerTileId := *p.state.PlayerTile
-	index := strconv.Itoa(npcTileId) + strconv.Itoa(playerTileId)
-
-	path, ok := p.state.PathMap[index]
-	if ok {
-		p.path = path
-		p.targetTile = path[0]
-		p.indexTargetTile = 1
-		return
-	} else {
-		from := p.state.Tiles[playerTileId]
-		to := p.state.Tiles[npcTileId]
-		path, _, _ = astar.Path(from.GetTile(), to.GetTile())
-
-		p.path = path
-		p.targetTile = path[0]
-		p.indexTargetTile = 1
-		p.state.PathMap[index] = path
-	}
 }
 
 func (p *Npc[ControllerAccessor]) IsDisposed() bool {

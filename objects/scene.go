@@ -11,21 +11,35 @@ import (
 )
 
 type State[ControllerAccessor any] struct {
-	NpcLst         []*Npc[ControllerAccessor]
-	Tiles          []maps.TileMapI
-	Cam            *camera.Camera
-	PathMap        map[string][]astar.Pather
-	PlayerPosition *Vector
-	PlayerTile     *int
-	Space          *resolve_collision.Space
-	HitStop        *int                  // = &ctx.HitStopFrames
-	Blood          *particles.BloodLayer // слой крови уровня
-	Light          *lighting.Map         // карта освещённости уровня
-	Sound          *sound.Bank           // = ctx.Sound
+	NpcLst  []*Npc[ControllerAccessor]
+	Tiles   []maps.TileMapI
+	Cam     *camera.Camera
+	PathMap map[[2]int][]astar.Pather   // {тайл откуда, тайл куда}; nil-значение — пути нет
+	Player  *Player[ControllerAccessor] // nil — игрока нет
+	Space   *resolve_collision.Space
+	HitStop *int                  // = &ctx.HitStopFrames
+	Blood   *particles.BloodLayer // слой крови уровня
+	Light   *lighting.Map         // карта освещённости уровня
+	Sound   *sound.Bank           // = ctx.Sound
 }
 
 func (s *State[ControllerAccessor]) AddToSpace(object *resolve_collision.Object) {
 	s.Space.Add(object)
+}
+
+// Noise — выстрел в точке at: живые NPC (кроме source) в радиусе radius получают Hear(at). Сквозь стены.
+func (s *State[ControllerAccessor]) Noise(at Vector, radius float64, source *Npc[ControllerAccessor]) {
+	if radius <= 0 {
+		return
+	}
+	for _, npc := range s.NpcLst {
+		if npc == source || npc.IsDead() {
+			continue
+		}
+		if d := npc.Center().Sub(at); d.X*d.X+d.Y*d.Y <= radius*radius {
+			npc.Hear(at)
+		}
+	}
 }
 
 // RequestHitStop просит заморозить сцену на frames кадров: берётся максимум, а не сумма.

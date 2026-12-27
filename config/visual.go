@@ -10,6 +10,18 @@ type VisualConfig struct {
 	Alarm               AlarmFeel
 	Post                PostFeel
 	PlayerLegs, NpcLegs LegsFeel
+	Death               DeathFeel
+}
+
+// DeathFeel — экран смерти.
+type DeathFeel struct {
+	FadeFrames int   // нарастание затемнения
+	DimAlpha   uint8 // итоговая непрозрачность
+	DimColor   color.RGBA
+	TextDelay  int    // кадры до надписи
+	Text       string // только Latin-1: отладочный шрифт
+	TextColor  color.RGBA
+	TextScale  float64 // масштаб глифов 6×16
 }
 
 type LightingFeel struct {
@@ -142,4 +154,13 @@ var Visual = VisualConfig{
 	},
 	PlayerLegs: LegsFeel{FrameSize: 16, FrameDistance: 5, MinSpeed: 6, TurnRate: 18},
 	NpcLegs:    LegsFeel{FrameSize: 16, FrameDistance: 3, MinSpeed: 4, TurnRate: 12},
+	Death: DeathFeel{
+		FadeFrames: 30,
+		DimAlpha:   160,
+		DimColor:   Pal.Outline,
+		TextDelay:  20,
+		Text:       "PRESS R TO RESTART",
+		TextColor:  Pal.NeonPink,
+		TextScale:  2,
+	},
 }

@@ -3,13 +3,11 @@ package objects
 import (
 	"math"
 	"reflect"
-	"strconv"
 	"testing"
 
 	"d_game/camera"
 	"d_game/config"
 	"d_game/core/astar"
-	"d_game/core/gmap"
 	"d_game/core/gobjects"
 	"d_game/core/gscene"
 	"d_game/core/resolve_collision"
@@ -146,22 +144,19 @@ func TestNpcUpdateMovesLightAndLegs(t *testing.T) {
 		name       string
 		path       []astar.Pather
 		wantMoving bool
-		wantFacing float64
 	}{
-		{"идёт вниз", []astar.Pather{fakeNode{40, 40}, fakeNode{40, 120}}, true, math.Pi / 2},
-		{"идёт вправо", []astar.Pather{fakeNode{40, 40}, fakeNode{120, 40}}, true, 0},
-		{"путь из одной точки — стоит", []astar.Pather{fakeNode{40, 40}}, false, 0.7},
+		{"идёт вниз", []astar.Pather{fakeNode{40, 40}, fakeNode{40, 120}}, true},
+		{"идёт вправо", []astar.Pather{fakeNode{40, 40}, fakeNode{120, 40}}, true},
+		{"путь из одной точки — стоит", []astar.Pather{fakeNode{40, 40}}, false},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			sp := resolve_collision.NewSpace(320, 320, 16, 16)
 			p := newTestNpc(t, sp, 40, 40, 1)
-			playerPos, playerTile := Vector{X: 200, Y: 200}, 5
-			p.state.PlayerPosition = &playerPos
-			p.state.PlayerTile = &playerTile
-			key := strconv.Itoa(gmap.GetTileInSlice(40, 40)) + strconv.Itoa(playerTile)
-			p.state.PathMap = map[string][]astar.Pather{key: tt.path}
+			p.ai = aiInvestigate
+			p.path = tt.path
+			p.indexTargetTile = 1
 			p.legs = make([]*ebiten.Image, 7)
 			p.facing = 0.7
 			p.stride = 3
@@ -170,9 +165,9 @@ func TestNpcUpdateMovesLightAndLegs(t *testing.T) {
 			p.Update(testDelta)
 
 			c := p.Center()
-			if p.light.X != c.X || p.light.Y != c.Y || !sameAngle(p.light.Angle, tt.wantFacing) {
+			if p.light.X != c.X || p.light.Y != c.Y || p.light.Angle != p.facing {
 				t.Errorf("фонарик (%v, %v, %v), want (%v, %v, %v)",
-					p.light.X, p.light.Y, p.light.Angle, c.X, c.Y, tt.wantFacing)
+					p.light.X, p.light.Y, p.light.Angle, c.X, c.Y, p.facing)
 			}
 			if tt.wantMoving {
 				if p.legsFrame == 0 || p.stride <= 3 {

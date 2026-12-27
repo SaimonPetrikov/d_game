@@ -35,7 +35,7 @@ func (c *LevelController) Init(s *gscene.RootScene[*LevelController]) {
 	c.ctx.Space = resolve_collision.NewSpace(config.SpaceWidth, config.SpaceHigh, config.CellWidth, config.CellHigh)
 	c.ctx.HitStopFrames = 0
 
-	sceneState.PathMap = make(map[string][]astar.Pather)
+	sceneState.PathMap = make(map[[2]int][]astar.Pather)
 	sceneState.Cam = camera.NewCamera(20, 20)
 
 	levelMap := newMap()
@@ -64,24 +64,21 @@ func (c *LevelController) Init(s *gscene.RootScene[*LevelController]) {
 	factory.State.HitStop = &c.ctx.HitStopFrames
 	factory.State.Sound = c.ctx.Sound
 
-	npc1 := factory.CreatePoliceman(41, 31)
-	factory.State.NpcLst = append(factory.State.NpcLst, npc1)
-	factory.State.AddToSpace(npc1.Object)
-	s.AddObject(npc1)
-
-	npc2 := factory.CreatePoliceman(41, 31)
-	factory.State.NpcLst = append(factory.State.NpcLst, npc2)
-	factory.State.AddToSpace(npc2.Object)
-	s.AddObject(npc2)
+	for _, spec := range firstMapGuards() {
+		npc := factory.CreatePoliceman(spec)
+		factory.State.NpcLst = append(factory.State.NpcLst, npc)
+		factory.State.AddToSpace(npc.Object)
+		s.AddObject(npc)
+	}
 
 	player := factory.CreatePlayer(c.ctx.Input)
 	factory.State.AddToSpace(player.Object)
+	sceneState.Player = player
 	s.AddObject(player)
 	// Свет после игрока: всё созданное позже (трассеры, частицы) рисуется поверх.
 	s.AddGraphics(sceneState.Light)
-
-	factory.State.PlayerPosition = &player.Position
-	factory.State.PlayerTile = &player.TileId
+	// Экран смерти: графику подключит сам, когда игрок умрёт.
+	s.AddObject(newDeathScreen(player))
 
 	// Камера сразу на игроке: первая цель применяется без подлёта.
 	sceneState.Cam.Constrain(

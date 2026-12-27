@@ -1,6 +1,9 @@
 package config
 
-import "image/color"
+import (
+	"image/color"
+	"math"
+)
 
 // Все величины «ощущения от игры». Таймеры — в кадрах (60 кадров = 1 с),
 // скорости — px/с, ускорения — px/с², углы — в радианах.
@@ -17,12 +20,18 @@ type FeelConfig struct {
 	Sparks     ParticleFeel
 	Dust       ParticleFeel
 	Sound      SoundFeel
+
+	NpcPistol WeaponFeel // пистолет охранника
+	NpcBullet BulletFeel // трассер охранника
 }
 
 type PlayerFeel struct {
 	MaxSpeed, Accel, Friction float64
 	Hitbox                    float64 // сторона AABB, px
 	MuzzleOffset              float64 // px от центра до дула
+
+	Hits              int     // попаданий до смерти; <= 0 — одно
+	CorpseAngleOffset float64 // поправка угла спрайта трупа
 }
 
 type WeaponFeel struct {
@@ -58,12 +67,32 @@ type NpcFeel struct {
 	WalkSpeed         float64
 	CorpseFriction    float64
 	CorpseAngleOffset float64
+
+	RunSpeed        float64 // бой и проверка точки, px/с
+	TurnRate        float64 // поворот взгляда, рад/с; 0 — мгновенно
+	ReactionFrames  int     // от «увидел» до права на выстрел
+	VisionHalfAngle float64 // полуугол конуса обзора
+	VisionRange     float64 // дальность обзора, px
+	NearRadius      float64 // круг «вплотную», px
+	HearRadius      float64 // слышимость выстрела сквозь стены, px
+	AimTolerance    float64 // допуск ствола до цели, рад
+	StopDistance    float64 // ближе в бою не подходит, px
+	ArriveRadius    float64 // узел пути пройден, px
+	LookFrames      int     // длительность осмотра
+	LookSwing       float64 // размах осмотра, рад
+	MuzzleOffset    float64 // px от центра до дула
 }
 
 type ImpactFeel struct {
 	HitStopKillFrames int
 	NpcFlashFrames    int
 	WallDamage        float64
+
+	HitStopDeathFrames int // замирание при смерти игрока
+	PlayerFlashFrames  int // белый силуэт и вспышка при попадании в игрока
+
+	PlayerHitShakeAmp, PlayerHitShakeJitter float64
+	PlayerHitShakeFrames                    int
 }
 
 type CameraFeel struct {
@@ -103,6 +132,9 @@ var Feel = FeelConfig{
 		Friction:     1500,
 		Hitbox:       12,
 		MuzzleOffset: 20,
+
+		Hits:              1,
+		CorpseAngleOffset: 0,
 	},
 	Pistol: WeaponFeel{
 		Auto:              false,
@@ -150,11 +182,31 @@ var Feel = FeelConfig{
 		WalkSpeed:         24,
 		CorpseFriction:    800,
 		CorpseAngleOffset: 0,
+
+		RunSpeed:        70,
+		TurnRate:        12,
+		ReactionFrames:  12,
+		VisionHalfAngle: math.Pi / 3,
+		VisionRange:     160,
+		NearRadius:      24,
+		HearRadius:      192,
+		AimTolerance:    0.15,
+		StopDistance:    32,
+		ArriveRadius:    3,
+		LookFrames:      90,
+		LookSwing:       0.9,
+		MuzzleOffset:    20,
 	},
 	Impact: ImpactFeel{
 		HitStopKillFrames: 3,
 		NpcFlashFrames:    1,
 		WallDamage:        0.1,
+
+		HitStopDeathFrames:   10,
+		PlayerFlashFrames:    1,
+		PlayerHitShakeAmp:    4,
+		PlayerHitShakeJitter: 1,
+		PlayerHitShakeFrames: 10,
 	},
 	Camera: CameraFeel{
 		FollowLerp:   0.15,
@@ -201,5 +253,30 @@ var Feel = FeelConfig{
 		EnemyHit:       0.8,
 		BodyFall:       0.7,
 		WallHit:        0.5,
+	},
+	NpcPistol: WeaponFeel{
+		Auto:              false,
+		FireInterval:      30,
+		BulletSpeed:       520,
+		SpreadMin:         0.06,
+		SpreadMax:         0.06,
+		SpreadPerShot:     0,
+		SpreadRecovery:    0,
+		RecoilKick:        2,
+		RecoilFrames:      3,
+		MuzzleFlashFrames: 2,
+		ShakeAmp:          0,
+		ShakeJitter:       0,
+		ShakeFrames:       0,
+		PlayerImpulse:     0,
+		Knockback:         200,
+	},
+	NpcBullet: BulletFeel{
+		MaxFrames:    90,
+		TracerLength: 18,
+		TracerWidth:  1,
+		GlowWidth:    3,
+		TracerColor:  Pal.NeonCyan,
+		GlowColor:    Premul(Pal.NeonCyan, 80),
 	},
 }

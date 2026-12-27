@@ -13,22 +13,32 @@ import (
 )
 
 type Bullet[ControllerAccessor any] struct {
-	center, dir, pos   Vector  // точка выстрела, единичное направление, голова трассера
-	traveled, speed    float64 // путь от center; px/с
-	pending, knockback float64 // доп. путь первого шага (MuzzleOffset); импульс трупу
+	center, dir, pos   Vector                   // точка выстрела, единичное направление, голова трассера
+	traveled, speed    float64                  // путь от center; px/с
+	pending, knockback float64                  // доп. путь первого шага (MuzzleOffset); импульс трупу
+	muzzle             float64                  // смещение дула стрелка
+	look               *config.BulletFeel       // вид и время жизни трассера
+	shooter            *Npc[ControllerAccessor] // nil — пуля игрока
 	frames             int
 	hit, disposed      bool
 	scene              *gscene.Scene[*ControllerAccessor]
 	state              *State[ControllerAccessor]
 }
 
-func newBullet[ControllerAccessor any](center Vector, angle float64, f *config.WeaponFeel, state *State[ControllerAccessor]) *Bullet[ControllerAccessor] {
+func newBullet[ControllerAccessor any](center Vector, angle float64, f *config.WeaponFeel, shooter *Npc[ControllerAccessor], state *State[ControllerAccessor]) *Bullet[ControllerAccessor] {
+	muzzle, look := config.Feel.Player.MuzzleOffset, &config.Feel.Bullet
+	if shooter != nil {
+		muzzle, look = config.Feel.Npc.MuzzleOffset, &config.Feel.NpcBullet
+	}
 	return &Bullet[ControllerAccessor]{
+		muzzle:    muzzle,
+		look:      look,
+		shooter:   shooter,
 		center:    center,
 		dir:       Vector{X: math.Cos(angle), Y: math.Sin(angle)},
 		pos:       center,
 		speed:     f.BulletSpeed,
-		pending:   config.Feel.Player.MuzzleOffset,
+		pending:   muzzle,
 		knockback: f.Knockback,
 		state:     state,
 	}
@@ -41,11 +51,11 @@ func (b *Bullet[ControllerAccessor]) Init(s *gscene.Scene[*ControllerAccessor]) 
 
 // Draw рисует трассер: сначала свечение, поверх ядро.
 func (b *Bullet[ControllerAccessor]) Draw(screen *ebiten.Image) {
-	muzzle := config.Feel.Player.MuzzleOffset
+	muzzle := b.muzzle
 	if b.traveled <= muzzle {
 		return // голова ещё внутри ствола
 	}
-	cfg := config.Feel.Bullet
+	cfg := b.look
 	tailDist := math.Max(b.traveled-cfg.TracerLength, muzzle)
 
 	camX, camY := b.state.Cam.X, b.state.Cam.Y
@@ -74,7 +84,7 @@ func (b *Bullet[ControllerAccessor]) Update(delta float64) {
 	if !found {
 		b.pos = to
 		b.traveled += step
-		if b.frames > config.Feel.Bullet.MaxFrames || b.outOfSpace() {
+		if b.frames > b.look.MaxFrames || b.outOfSpace() {
 			b.disposed = true
 		}
 		return
@@ -83,11 +93,14 @@ func (b *Bullet[ControllerAccessor]) Update(delta float64) {
 	b.pos = hit.Point
 	b.traveled += hit.Dist
 	b.hit = true
-	if target.npc != nil {
+	switch {
+	case target.player != nil:
+		b.hitPlayer(target.player, hit)
+	case target.npc != nil:
 		b.hitNpc(target.npc, hit)
-		return
+	default:
+		b.hitWall(target.wall, hit)
 	}
-	b.hitWall(target.wall, hit)
 }
 
 func (b *Bullet[ControllerAccessor]) IsDisposed() bool {
@@ -95,11 +108,22 @@ func (b *Bullet[ControllerAccessor]) IsDisposed() bool {
 }
 
 type bulletTarget[C any] struct {
-	wall *resolve_collision.Object
-	npc  *Npc[C]
+	wall   *resolve_collision.Object
+	npc    *Npc[C]
+	player *Player[C]
 }
 
-// findHit ищет ближайшее попадание отрезка from→to среди стен (solid) и живых NPC.
+// canHitNpc — живой охранник, кроме самого стрелка.
+func canHitNpc[C any](shooter, npc *Npc[C]) bool {
+	return npc != nil && !npc.IsDead() && npc != shooter
+}
+
+// canHitPlayer — в игрока попадают только пули охранников.
+func canHitPlayer[C any](shooter *Npc[C], p *Player[C]) bool {
+	return shooter != nil && p != nil && !p.IsDead()
+}
+
+// findHit ищет ближайшее попадание отрезка from→to среди стен (solid) и целей стрелка.
 func (b *Bullet[ControllerAccessor]) findHit(from, to Vector) (bulletTarget[ControllerAccessor], resolve_collision.SegmentHit, bool) {
 	var (
 		best   bulletTarget[ControllerAccessor]
@@ -123,10 +147,13 @@ func (b *Bullet[ControllerAccessor]) findHit(from, to Vector) (bulletTarget[Cont
 		}
 	}
 	for _, npc := range b.state.NpcLst {
-		if npc.IsDead() {
+		if !canHitNpc(b.shooter, npc) {
 			continue
 		}
 		consider(npc.Shape, bulletTarget[ControllerAccessor]{npc: npc})
+	}
+	if pl := b.state.Player; canHitPlayer(b.shooter, pl) {
+		consider(pl.Shape, bulletTarget[ControllerAccessor]{player: pl})
 	}
 	return best, bestHt, found
 }
@@ -145,6 +172,18 @@ func (b *Bullet[ControllerAccessor]) hitNpc(npc *Npc[ControllerAccessor], hit re
 	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(b.dir.Y, b.dir.X), &config.Feel.Blood, b.state.Effects()))
 	if killed {
 		b.state.RequestHitStop(config.Feel.Impact.HitStopKillFrames)
+	}
+}
+
+func (b *Bullet[ControllerAccessor]) hitPlayer(p *Player[ControllerAccessor], hit resolve_collision.SegmentHit) {
+	impact := &config.Feel.Impact
+	killed := p.TakeHit(b.dir, b.knockback)
+	b.state.Sound.Play(sound.EnemyHit)
+	b.state.Light.Flash(hit.Point.X, hit.Point.Y, &config.Visual.Lights.Hit, impact.PlayerFlashFrames)
+	b.scene.AddObject(particles.NewBurst[ControllerAccessor](hit.Point.X, hit.Point.Y, math.Atan2(b.dir.Y, b.dir.X), &config.Feel.Blood, b.state.Effects()))
+	b.state.Cam.Shake(b.dir.X, b.dir.Y, impact.PlayerHitShakeAmp, impact.PlayerHitShakeJitter, impact.PlayerHitShakeFrames)
+	if killed {
+		b.state.RequestHitStop(impact.HitStopDeathFrames)
 	}
 }
 

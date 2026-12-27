@@ -15,6 +15,7 @@ import (
 	"math/rand"
 
 	"github.com/hajimehoshi/ebiten/v2"
+	"github.com/hajimehoshi/ebiten/v2/colorm"
 )
 
 //todo сделать круг
@@ -36,6 +37,12 @@ type Player[ControllerAccessor any] struct {
 	recoilFrames int
 	flashFrames  int
 
+	dead        bool
+	hurtFrames  int // белый силуэт после попадания
+	corpseAngle float64
+	landed      bool
+	spriteDead  *ebiten.Image
+
 	legs              []*ebiten.Image
 	legsAngle, stride float64
 	legsFrame         int
@@ -45,7 +52,7 @@ type Player[ControllerAccessor any] struct {
 
 func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[ControllerAccessor]) *Player[ControllerAccessor] {
 	p := &Player[ControllerAccessor]{
-		health: 10,
+		health: max(1, config.Feel.Player.Hits),
 		level:  1,
 		gameObject: gobjects.Object{
 			Body: gobjects.Body{
@@ -58,6 +65,8 @@ func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[Cont
 		Handler: handler,
 		state:   state,
 	}
+	// Без Shape пуле охранника не во что попадать.
+	p.SetShape(resolve_collision.NewRectangle(20, 20, config.Feel.Player.Hitbox, config.Feel.Player.Hitbox))
 	p.weapons[weaponPistol] = weapon{
 		feel: &config.Feel.Pistol,
 		shot: sound.PistolShot,
@@ -75,6 +84,7 @@ func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[Cont
 		},
 	}
 	p.legs = loadStrip("assets/player/legs.png", config.Visual.PlayerLegs.FrameSize)
+	p.spriteDead = utils.LoadImage("assets/player/player_dead.png")
 	p.spread = p.weapons[p.current].feel.SpreadMin
 	start := p.Center()
 	p.TileId = gmap.GetTileInSlice(start.X, start.Y)
@@ -100,6 +110,17 @@ func (p *Player[ControllerAccessor]) Init(s *gscene.Scene[*ControllerAccessor]) 
 }
 
 func (p *Player[ControllerAccessor]) Draw(screen *ebiten.Image) {
+	center := p.Center()
+	if p.dead && p.hurtFrames <= 0 {
+		// труп: 20x20, вращение вокруг центра
+		var geom ebiten.GeoM
+		geom.Translate(-10, -10)
+		geom.Rotate(p.corpseAngle)
+		geom.Translate(center.X+p.state.Cam.X, center.Y+p.state.Cam.Y)
+		screen.DrawImage(p.spriteDead, &ebiten.DrawImageOptions{GeoM: geom})
+		return
+	}
+
 	w := &p.weapons[p.current]
 
 	img := w.sprites[0]
@@ -107,28 +128,79 @@ func (p *Player[ControllerAccessor]) Draw(screen *ebiten.Image) {
 		img = w.sprites[1]
 	}
 
-	tileOption := &ebiten.DrawImageOptions{}
-
+	var geom ebiten.GeoM
 	// ось вращения спрайта 30x16 — в (8, 8)
-	tileOption.GeoM.Translate(-8, -8)
-	tileOption.GeoM.Rotate(p.angle)
+	geom.Translate(-8, -8)
+	geom.Rotate(p.angle)
 
-	center := p.Center()
 	// ноги под корпусом, без отдачи
-	drawLegs(screen, p.legs, p.legsFrame, p.legsAngle, center, p.state.Cam.X, p.state.Cam.Y, false)
-	tileOption.GeoM.Translate(center.X, center.Y)
+	if !p.dead {
+		drawLegs(screen, p.legs, p.legsFrame, p.legsAngle, center, p.state.Cam.X, p.state.Cam.Y, false)
+	}
+	geom.Translate(center.X, center.Y)
 
 	// откат спрайта против направления выстрела
 	if p.recoilFrames > 0 && w.feel.RecoilFrames > 0 {
 		kick := w.feel.RecoilKick * float64(p.recoilFrames) / float64(w.feel.RecoilFrames)
-		tileOption.GeoM.Translate(-math.Cos(p.angle)*kick, -math.Sin(p.angle)*kick)
+		geom.Translate(-math.Cos(p.angle)*kick, -math.Sin(p.angle)*kick)
 	}
 
-	tileOption.GeoM.Translate(p.state.Cam.X, p.state.Cam.Y)
-	screen.DrawImage(img, tileOption)
+	geom.Translate(p.state.Cam.X, p.state.Cam.Y)
+	if p.hurtFrames > 0 {
+		colorm.DrawImage(screen, img, whiteSilhouette, &colorm.DrawImageOptions{GeoM: geom})
+		return
+	}
+	screen.DrawImage(img, &ebiten.DrawImageOptions{GeoM: geom})
+}
+
+// TakeHit принимает попадание пули с направлением dir. Возвращает true, если игрок убит этим попаданием.
+// На мёртвом игроке — no-op.
+func (p *Player[ControllerAccessor]) TakeHit(dir Vector, knockback float64) (killed bool) {
+	if p.dead {
+		return false
+	}
+	p.health--
+	p.hurtFrames = config.Feel.Impact.PlayerFlashFrames
+	if p.health > 0 {
+		return false
+	}
+
+	p.dead = true
+	p.Speed = Vector{}
+	p.ApplyImpulse(Vector{X: dir.X * knockback, Y: dir.Y * knockback})
+	p.corpseAngle = math.Atan2(dir.Y, dir.X) + config.Feel.Player.CorpseAngleOffset
+	return true
+}
+
+// updateDead — физика трупа: ввод, прицел и оружие не читаются.
+func (p *Player[ControllerAccessor]) updateDead(delta float64) {
+	p.Body.Friction = config.Feel.Npc.CorpseFriction
+	p.ApplyFriction(delta)
+	p.MoveAndSlide(delta, config.Solid)
+	if !p.landed && p.Speed.X == 0 && p.Speed.Y == 0 {
+		p.landed = true
+		p.state.Sound.Play(sound.BodyFall)
+	}
+	p.followLight()
+	p.followCamera()
+}
+
+// followCamera ведёт камеру за центром игрока.
+func (p *Player[ControllerAccessor]) followCamera() {
+	center := p.Center()
+	p.state.Cam.FollowTarget(center.X, center.Y, config.ScreenWidth, config.ScreenHeight)
+	p.state.Cam.Update()
 }
 
 func (p *Player[ControllerAccessor]) Update(delta float64) {
+	if p.hurtFrames > 0 {
+		p.hurtFrames--
+	}
+	if p.dead {
+		p.updateDead(delta)
+		return
+	}
+
 	// Прицел: курсор в мировых координатах без учёта тряски.
 	cursor := utils.CursorPosition()
 	wx, wy := p.state.Cam.ScreenToWorld(cursor.X, cursor.Y)
@@ -174,13 +246,16 @@ func (p *Player[ControllerAccessor]) Update(delta float64) {
 		p.fire()
 	}
 
-	center = p.Center()
-	p.state.Cam.FollowTarget(center.X, center.Y, config.ScreenWidth, config.ScreenHeight)
-	p.state.Cam.Update()
+	p.followCamera()
 
 	if check := p.Check(p.Size.X/2, p.Size.Y/2, "floor"); check != nil {
 		p.TileId = gmap.GetTileInSlice(check.Objects[0].Position.X, check.Objects[0].Position.Y)
 	}
+}
+
+// IsDead — игрок убит.
+func (p *Player[ControllerAccessor]) IsDead() bool {
+	return p.dead
 }
 
 func (p *Player[ControllerAccessor]) IsDisposed() bool {
@@ -201,7 +276,8 @@ func (p *Player[ControllerAccessor]) fire() {
 
 	center := p.Center()
 	angle := shotAngle(p.angle, p.spread, rand.Float64()*2-1)
-	p.scene.AddObject(newBullet(center, angle, f, p.state))
+	p.scene.AddObject(newBullet(center, angle, f, nil, p.state))
+	p.state.Noise(center, config.Feel.Npc.HearRadius, nil)
 
 	p.state.Sound.Play(w.shot)
 	p.cooldown = f.FireInterval

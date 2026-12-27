@@ -153,6 +153,7 @@ func TestConfigColorsFromPalette(t *testing.T) {
 		"Feel.Bullet.TracerColor", "Feel.Bullet.GlowColor",
 		"Feel.Blood.Colors[0]", "Feel.Sparks.Colors[0]", "Feel.Dust.Colors[0]",
 		"Visual.Light.Ambient", "Visual.Lights.Player.Color", "Visual.Alarm.PulseColor",
+		"Feel.NpcBullet.TracerColor", "Visual.Death.DimColor", "Visual.Death.TextColor",
 	}
 	for _, path := range required {
 		if _, ok := colors[path]; !ok {

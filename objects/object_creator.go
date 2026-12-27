@@ -18,12 +18,12 @@ func NewFactory[ControllerAccessor any](scene *gscene.RootScene[*ControllerAcces
 	}
 }
 
-func (f FactoryObject[ControllerAccessor]) CreatePoliceman(idStart, idFinish int) *Npc[ControllerAccessor] {
-	return newNpc(idStart, idFinish, f.State)
+func (f FactoryObject[ControllerAccessor]) CreatePoliceman(spec GuardSpec) *Npc[ControllerAccessor] {
+	return newNpc(spec, f.State)
 }
 
 func (f FactoryObject[ControllerAccessor]) CreateBullet(center Vector, angle float64, w *config.WeaponFeel) *Bullet[ControllerAccessor] {
-	return newBullet(center, angle, w, f.State)
+	return newBullet(center, angle, w, nil, f.State)
 }
 
 func (f FactoryObject[ControllerAccessor]) CreatePlayer(handler *input.Handler) *Player[ControllerAccessor] {
