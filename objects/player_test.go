@@ -169,8 +169,8 @@ func TestNewPlayer(t *testing.T) {
 			if got := p.Shape.Position(); got != (Vector{X: 20, Y: 20}) || got != p.Position {
 				t.Errorf("shape %v, position %v", got, p.Position)
 			}
-			if p.TileId != 31 || p.spriteDead == nil || p.Sprite == nil || p.light == nil || p.IsDisposed() {
-				t.Errorf("TileId=%d", p.TileId)
+			if p.spriteDead == nil || p.Sprite == nil || p.light == nil || p.IsDisposed() {
+				t.Errorf("player not fully built: spriteDead=%v sprite=%v light=%v", p.spriteDead != nil, p.Sprite != nil, p.light != nil)
 			}
 		})
 	}

@@ -3,7 +3,6 @@ package objects
 import (
 	"d_game/config"
 	"d_game/controls"
-	"d_game/core/gmap"
 	"d_game/core/gobjects"
 	"d_game/core/gscene"
 	"d_game/core/input"
@@ -23,7 +22,6 @@ import (
 type Player[ControllerAccessor any] struct {
 	health int
 	level  int
-	TileId int
 	scene  *gscene.Scene[*ControllerAccessor]
 	state  *State[ControllerAccessor]
 	*input.Handler
@@ -87,7 +85,6 @@ func newPlayer[ControllerAccessor any](handler *input.Handler, state *State[Cont
 	p.spriteDead = utils.LoadImage("assets/player/player_dead.png")
 	p.spread = p.weapons[p.current].feel.SpreadMin
 	start := p.Center()
-	p.TileId = gmap.GetTileInSlice(start.X, start.Y)
 	p.Sprite = p.weapons[p.current].sprites[0]
 	if state.Light != nil {
 		p.light = state.Light.Add(lighting.Light{
@@ -247,10 +244,6 @@ func (p *Player[ControllerAccessor]) Update(delta float64) {
 	}
 
 	p.followCamera()
-
-	if check := p.Check(p.Size.X/2, p.Size.Y/2, "floor"); check != nil {
-		p.TileId = gmap.GetTileInSlice(check.Objects[0].Position.X, check.Objects[0].Position.Y)
-	}
 }
 
 // IsDead — игрок убит.
